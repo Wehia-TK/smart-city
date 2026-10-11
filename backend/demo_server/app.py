@@ -28,9 +28,9 @@ from functools import wraps
 from flask import Flask, abort, g, jsonify, request, send_from_directory
 from itsdangerous import BadSignature, URLSafeSerializer
 
-from seed import (ALERT_KINDS, FACILITIES, LOTS, MAINTENANCE_CATEGORIES, MAX_PARKING_RESERVATIONS, MAX_UPCOMING_BOOKINGS,
-                  MEMBER_COURT_DISCOUNT, PARKING_EARLY_MIN, PARKING_RATE, PLANS, POWER_W, SCHEMA, TARIFF, TECHNICIANS,
-                  TRAFFIC_BASELINE, home_defaults, seed_data)
+from seed import (ALERT_KINDS, FACILITIES, LOTS, MAINTENANCE_CATEGORIES, MAX_UPCOMING_BOOKINGS, MEMBER_COURT_DISCOUNT,
+                  OPEN_LOTS, PARKING_EARLY_MIN, PLANS, POWER_W, SCHEMA, TARIFF, TECHNICIANS, TRAFFIC_BASELINE,
+                  home_defaults, seed_data)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DATA_FILE = os.environ.get("SC_DATA") or ("/tmp/sc-data.json" if os.environ.get("VERCEL")
@@ -360,6 +360,11 @@ def revoke_pass(pid):
         if p["type"] == "visitor" and g.user["role"] != "owner":
             return jsonify(error="Only the unit owner can revoke visitor passes"), 403
         p["status"] = "revoked"
+        for r in DB["reservations"]:
+            if r.get("pass_id") == pid and reservation_status(r) in LIVE:
+                r["status"] = "cancelled"
+                if r["entries"]:
+                    set_spot(r["spot"], False)
         commit()
     return jsonify(public_pass(p))
 
@@ -443,7 +448,10 @@ def _lot_gate(token, lot):
             if not p or pass_status(p) != "active":
                 return deny("Pass is not valid")
             subject, unit = p["name"], p["unit"]
-        candidates = [r for r in DB["reservations"] if r["unit"] == unit]
+        if data["kind"] == "m":
+            candidates = [r for r in DB["reservations"] if r["unit"] == unit and not r.get("pass_id")]
+        else:
+            candidates = [r for r in DB["reservations"] if r.get("pass_id") == p["id"]]
     else:
         return deny("Unknown QR type")
 
@@ -451,7 +459,9 @@ def _lot_gate(token, lot):
     if not live:
         if data["kind"] == "r":
             return deny(f"Reservation {reservation_status(candidates[0])}", subject, unit)
-        return deny(f"No parking reservation for {unit}", subject, unit)
+        if data["kind"] == "p":
+            return deny("No parking spot reserved for this visitor", subject, unit)
+        return deny(f"No reservation in the lots for {unit} (their own space: {home_spot(unit)['label']})", subject, unit)
     here = [r for r in live if r["lot"] == lot]
     if not here:
         r = live[0]
@@ -668,10 +678,19 @@ def parking():
     spots = [{**s, "reserved": s["id"] in held, "mine": s["id"] in held and held[s["id"]]["unit"] == own}
              for s in DB["parking"]]
     free = sum(1 for s in spots if not s["occupied"] and not s["reserved"])
-    lots = [{"id": k, "name": v,
+    lots = [{"id": k, "name": v, "gated": k in LOTS,
              "free": sum(1 for s in spots if s["zone"] == k and not s["occupied"] and not s["reserved"]),
-             "reserved": sum(1 for s in spots if s["zone"] == k and s["reserved"])} for k, v in LOTS.items()]
-    return jsonify(spots=spots, free=free, total=len(spots), lots=lots, rate=PARKING_RATE)
+             "total": sum(1 for s in spots if s["zone"] == k),
+             "reserved": sum(1 for s in spots if s["zone"] == k and s["reserved"])} for k, v in {**LOTS, **OPEN_LOTS}.items()]
+    return jsonify(spots=spots, free=free, total=len(spots), lots=lots, home=home_spot(own) if own else None)
+
+
+def home_spot(unit):
+    """Every unit's own space, assigned automatically: underground garage or villa driveway."""
+    b = DB["units"][unit]["building"]
+    if b == "V":
+        return {"type": "driveway", "label": f"Private driveway · Villa {unit}", "spot": f"{unit} driveway"}
+    return {"type": "garage", "label": f"Underground garage · Building {b}", "spot": f"B1-{unit.replace('-', '')}"}
 
 
 # --------------------------------------------------------------------------- parking reservations
@@ -711,8 +730,11 @@ def list_reservations():
 @app.post("/api/parking/reservations")
 @require(*RESIDENT_ROLES)
 def reserve_spot():
+    """Free. Limits: one reservation for the household, plus one per active visitor pass."""
     body = request.get_json(force=True)
     lot = body.get("lot")
+    if lot in OPEN_LOTS:
+        return jsonify(error=f"{lot} is open parking: no reservation needed, just drive in"), 400
     if lot not in LOTS:
         return jsonify(error="Choose P1 or P2"), 400
     try:
@@ -729,9 +751,19 @@ def reserve_spot():
     end = start + hours * 3600
     with lock:
         live = [r for r in DB["reservations"] if r["unit"] == unit and reservation_status(r) in LIVE]
-        if len(live) >= MAX_PARKING_RESERVATIONS:
-            return jsonify(error=f"Each unit can hold {MAX_PARKING_RESERVATIONS} parking reservations at a time. "
-                                 "Cancel or end one first."), 409
+        visitor = None
+        if body.get("pass_id"):
+            visitor = next((p for p in DB["passes"] if p["id"] == body["pass_id"] and p["unit"] == unit), None)
+            if not visitor or visitor["type"] != "visitor" or pass_status(visitor) != "active":
+                return jsonify(error="Choose one of your active visitor passes"), 400
+            if any(r.get("pass_id") == visitor["id"] for r in live):
+                return jsonify(error=f"{visitor['name']} already has a parking spot"), 409
+            if start >= visitor["valid_to"]:
+                return jsonify(error=f"{visitor['name']}'s pass ends before that time"), 400
+            end = min(end, visitor["valid_to"])
+        elif any(not r.get("pass_id") for r in live):
+            return jsonify(error="Your household already has a reserved spot (your own space is in the garage). "
+                                 "Reserve extra spots for your visitors instead."), 409
         busy = {r["spot"] for r in DB["reservations"] if reservation_status(r) in LIVE
                 and r["start"] < end and start < r["end"]}
         # Starting now: the spot must also be physically empty. Later: it's held empty from now on.
@@ -739,15 +771,12 @@ def reserve_spot():
                      and (start_in > 0 or not s["occupied"])), None)
         if not spot:
             return jsonify(error=f"{lot} is full for that time. Try the other lot."), 409
-        guest = (body.get("guest_name") or "").strip()[:40]
         r = {"id": uuid.uuid4().hex[:8], "unit": unit, "lot": lot, "spot": spot, "user_id": g.user["id"],
-             "user_name": g.user["name"], "guest_name": guest, "plate": (body.get("plate") or "").strip()[:20],
-             "start": start, "end": end, "price": hours * PARKING_RATE, "status": "reserved", "entries": 0,
-             "created_at": now()}
+             "user_name": g.user["name"], "pass_id": visitor["id"] if visitor else None,
+             "guest_name": visitor["name"] if visitor else "", "plate": visitor["plate"] if visitor else "",
+             "start": start, "end": end, "status": "reserved", "entries": 0, "created_at": now()}
         DB["reservations"].append(r)
         set_spot(spot, False)
-        charge(unit, "parking", f"Parking {lot} · spot {spot} · {hours} h" + (f" ({guest})" if guest else ""),
-               r["price"], ref=r["id"])
         commit()
     return jsonify(public_reservation(r)), 201
 
@@ -755,14 +784,13 @@ def reserve_spot():
 @app.delete("/api/parking/reservations/<rid>")
 @require(*RESIDENT_ROLES)
 def end_reservation(rid):
-    """Before the car has entered: cancel with a full refund. After: end it and free the spot (no refund)."""
+    """Before the car has entered: cancel. After: end it and free the spot."""
     with lock:
         r = next((r for r in DB["reservations"] if r["id"] == rid and r["unit"] == g.user["unit"]), None)
         if not r or reservation_status(r) not in LIVE:
             return jsonify(error="Reservation not found or already over"), 404
         if r["entries"] == 0:
             r["status"] = "cancelled"
-            charge(r["unit"], "parking", f"Refund · cancelled parking {r['spot']}", -r["price"], ref=r["id"])
         else:
             r["status"] = "ended"
             set_spot(r["spot"], False)

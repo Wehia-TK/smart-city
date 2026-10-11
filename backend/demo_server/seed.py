@@ -14,7 +14,7 @@ BUILDING_FLOORS = {**{b: 4 for b in "ABCDEFGHIJKL"}, **{b: 8 for b in "MNOPQRSTU
 VILLAS = 14
 UNITS_PER_FLOOR = 2
 DEMO_PASSWORD = "demo123"
-SCHEMA = 5                       # bump when the data shape changes; older data files are re-seeded
+SCHEMA = 6                       # bump when the data shape changes; older data files are re-seeded
 
 # Courts open 08:00-23:00 in one-hour slots. Prices in EGP per hour.
 FACILITIES = [
@@ -57,10 +57,14 @@ ALERT_KINDS = {
 }
 MEMBER_COURT_DISCOUNT = 0.2
 
-# Gated parking lots: the barrier only opens for a QR with a reservation inside that lot.
+# Parking. Every apartment has one assigned underground space under its building, every villa
+# its own driveway; nobody reserves those. On top of that:
+#   - gated lots P1/P2: free to use, but the barrier only opens for a reservation inside that
+#     lot. Each unit may hold 1 reservation for the household and 1 per active visitor pass.
+#   - open lot P3 by the main gate: no barrier, no reservation, first come first served.
 LOTS = {"P1": "Parking P1 · by the clubhouse", "P2": "Parking P2 · by the market"}
-PARKING_RATE = 20                # EGP per hour, billed to the unit
-MAX_PARKING_RESERVATIONS = 2     # active or upcoming, per unit
+OPEN_LOTS = {"P3": "Visitor parking P3 · by the main gate"}
+LOT_SIZES = {"P1": 12, "P2": 12, "P3": 32}
 PARKING_EARLY_MIN = 15           # the gate accepts a reservation this many minutes before it starts
 
 # Monthly compound service charge (security, cleaning, landscaping), billed on the 1st.
@@ -150,7 +154,7 @@ def seed_data():
     ]
 
     parking = [{"id": f"{zone}-{i:02d}", "zone": zone, "occupied": rng.random() < 0.5, "updated_at": now}
-               for zone in ("P1", "P2") for i in range(1, 13)]
+               for zone, n in LOT_SIZES.items() for i in range(1, n + 1)]
 
     home = {code: home_defaults() for code in units}
     home["C-302"].update(light_living=True, ac_on=True)
@@ -214,7 +218,6 @@ def seed_data():
             payments.append({"id": f"pay-seed{len(payments)}", "unit": unit, "amount": owed, "ts": min(month_start + 9 * 86400, now - 3600),
                              "by": "Bank transfer", "method": "Bank transfer"})
     charge("C-302", "court", "Padel Court 1 · last Thursday 19:00", 300, now - 4 * 86400)
-    charge("C-302", "parking", "Parking P2 · 3 h (guest)", 60, now - 2 * 86400)
 
     maintenance = [
         {"id": "mt-seed1", "unit": "C-302", "created_by": "u-omar", "created_by_name": "Omar Hassan",
@@ -238,13 +241,12 @@ def seed_data():
     ]
     charge("A-101", "maintenance", "Bedroom AC not cooling", 350, now - 3 * 86400, "mt-seed2")
 
-    # Another unit's guest reservation, so the lot shows a reserved spot.
+    # Another unit's household reservation, so the lot shows a reserved spot.
     reservations = [
         {"id": "r-seed1", "unit": "A-101", "lot": "P2", "spot": "P2-03", "user_id": "u-mariam", "user_name": "Mariam Adel",
-         "guest_name": "Guest", "plate": "", "start": now - 1800, "end": now + 3 * 3600, "price": 80,
+         "pass_id": None, "guest_name": "", "plate": "", "start": now - 1800, "end": now + 3 * 3600,
          "status": "reserved", "entries": 0, "created_at": now - 1800},
     ]
-    charge("A-101", "parking", "Parking P2 · spot P2-03 · 4 h (Guest)", 80, now - 1800, "r-seed1")
     for s in parking:
         if s["id"] == "P2-03":
             s["occupied"] = False

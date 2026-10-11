@@ -154,6 +154,8 @@ const ROADS = [
   { x1: 43, x2: 61, z1: -23, z2: -9, lot: true },               // parking P1
   { x1: 43, x2: 61, z1: 9, z2: 23, lot: true },                 // parking P2
   { x1: 41, x2: 43, z1: -18, z2: -14 }, { x1: 41, x2: 43, z1: 14, z2: 18 },   // lot entrances
+  { x1: -87, x2: -71, z1: 10, z2: 54.5, lot: true },              // open visitor lot P3 (no reservation)
+  { x1: -81.5, x2: -76.5, z1: 4.6, z2: 10 },                    // P3 entrance
 ];
 const HIGHWAY = { x1: -153, x2: -147, z1: -260, z2: 260 };
 const CIRCLES = [RB, CDS];
@@ -703,14 +705,43 @@ label(scene, 'Phase 1', -20, 17, 0, 3.2, { color: '#ffffff', bg: 'rgba(15,118,11
 
 // ================================================================ parking lots (live)
 const spotIds = [], lotLines = [];
+const spotId = (zone, i) => `${zone}-${String(i + 1).padStart(2, '0')}`;
 for (const [name, cx, cz] of [['P1', 52, -16], ['P2', 52, 16]]) {
   for (let i = 0; i < 12; i++) {
     const row = Math.floor(i / 6), col = i % 6;
     const x = cx - 6.5 + col * 2.6, z = cz + (row === 0 ? -3.4 : 3.4);
-    spotIds.push({ id: `${name}-${String(i + 1).padStart(2, '0')}`, zone: name, x, z, row });
+    spotIds.push({ id: spotId(name, i), zone: name, x, z, ry: row === 0 ? 0 : Math.PI, sry: 0 });
     lotLines.push(matrixOf(x - 1.3, 0.045, z), matrixOf(x + 1.3, 0.045, z));
   }
   label(scene, `Parking ${name}`, cx, 4.6, cz, 2.2);
+}
+// P3: open visitor parking by the main gate. No barrier, no reservation, live spot sensors.
+for (let i = 0; i < 32; i++) {
+  const row = Math.floor(i / 16), k = i % 16;
+  const x = row === 0 ? -84.7 : -73.3, z = 12.3 + k * 2.6;
+  spotIds.push({ id: spotId('P3', i), zone: 'P3', x, z, ry: row === 0 ? -Math.PI / 2 : Math.PI / 2, sry: Math.PI / 2 });
+  lotLines.push(matrixOf(x, 0.045, z - 1.3, Math.PI / 2), matrixOf(x, 0.045, z + 1.3, Math.PI / 2));
+}
+label(scene, 'Visitor parking P3 · open', -79, 5, 33, 2.4, { color: '#ffffff', bg: 'rgba(22,163,74,.92)' });
+
+// Every apartment building has an underground garage (one assigned space per unit): a ramp
+// beside the building with a P sign. Villas park in their own driveway.
+const garageSigns = [];
+for (const [, [bx, bz, , front]] of Object.entries(BUILDINGS)) {
+  const x = bx + BW / 2 + 1.9, zFace = bz + front * BD / 2, zc = zFace - front * 3;
+  box(3.2, 0.06, 6, 0x111827, x, 0.035, zc, { cast: false });                       // ramp going down
+  for (const dx of [-1.75, 1.75]) box(0.25, 0.7, 6, 0xcbd5e1, x + dx, 0.35, zc);    // side walls
+  box(3.7, 0.35, 0.3, 0xcbd5e1, x, 1.0, zc - front * 2.9);                         // lintel over the mouth
+  box(0.12, 2.2, 0.12, 0x334155, x + 2.1, 1.1, zFace + front * 0.4);               // sign post
+  garageSigns.push(matrixOf(x + 2.1, 2.5, zFace + front * 0.47, front > 0 ? 0 : Math.PI));
+}
+{
+  const tex = canvasTexture(64, 64, (g, w, h) => {
+    g.fillStyle = '#1d4ed8'; g.fillRect(0, 0, w, h);
+    g.fillStyle = '#fff'; g.font = '900 46px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText('P', w / 2, h / 2 + 3);
+  });
+  instanced(scene, new THREE.PlaneGeometry(0.8, 0.8), new THREE.MeshBasicMaterial({ map: tex }), garageSigns, null, { cast: false });
 }
 // Gated lots: a barrier at each entrance (x 41-43) that only lifts for a reservation in that lot.
 const lotBooms = {};
@@ -731,7 +762,7 @@ for (const [name, z, dir] of [['P1', -18.3, 1], ['P2', 18.3, -1]]) {
 instanced(scene, new THREE.PlaneGeometry(0.12, 4.6).rotateX(-Math.PI / 2), white, lotLines, null, { cast: false });
 const spotMarker = new THREE.InstancedMesh(new THREE.PlaneGeometry(2.1, 4.3).rotateX(-Math.PI / 2),
   new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.55 }), spotIds.length);
-spotIds.forEach((s, i) => { spotMarker.setMatrixAt(i, matrixOf(s.x, 0.05, s.z)); spotMarker.setColorAt(i, new THREE.Color(0x22c55e)); });
+spotIds.forEach((s, i) => { spotMarker.setMatrixAt(i, matrixOf(s.x, 0.05, s.z, s.sry)); spotMarker.setColorAt(i, new THREE.Color(0x22c55e)); });
 scene.add(spotMarker);
 
 const CAR_COLORS = ['#f8fafc', '#0f172a', '#94a3b8', '#b91c1c', '#1d4ed8', '#e5e7eb', '#334155', '#a16207'];
@@ -741,7 +772,7 @@ const carBodyMat = new THREE.MeshStandardMaterial({ roughness: 0.35, metalness: 
 const carCabinMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.15, metalness: 0.5 });
 const lotCars = {};
 {
-  const ms = spotIds.map(s => matrixOf(s.x, 0, s.z, s.row === 0 ? 0 : Math.PI));
+  const ms = spotIds.map(s => matrixOf(s.x, 0, s.z, s.ry));
   lotCars.body = instanced(scene, carBodyGeo, carBodyMat, ms, spotIds.map(() => pick(CAR_COLORS)));
   lotCars.cabin = instanced(scene, carCabinGeo, carCabinMat, ms);
 }
@@ -768,7 +799,7 @@ function setParking(spots) {
     const occ = !incoming.has(s.id) && (d.occupied || performance.now() - (arrived.get(s.id) || -1e9) < 10000);
     spotState[i] = occ ? 'occupied' : d.mine ? 'mine' : d.reserved ? 'reserved' : 'free';
     spotMarker.setColorAt(i, new THREE.Color(SPOT_COLORS[spotState[i]]));
-    const m = occ ? matrixOf(s.x, 0, s.z, s.row === 0 ? 0 : Math.PI) : hidden;
+    const m = occ ? matrixOf(s.x, 0, s.z, s.ry) : hidden;
     lotCars.body.setMatrixAt(i, m);
     lotCars.cabin.setMatrixAt(i, m);
   });
@@ -1309,6 +1340,7 @@ const blockedRects = [
   ...ROADS.map(r => [r.x1 - 2.5, r.x2 + 2.5, r.z1 - 2.5, r.z2 + 2.5]), [GX - 3, GX + 9, -12, 12],
   ...Object.values(BUILDINGS).map(([x, z]) => [x - 9, x + 9, z - 6.5, z + 6.5]),
   ...Object.values(BUILDINGS).map(([x, z]) => [x - 2.5, x + 2.5, Math.min(z, 0) - 1, Math.max(z, 0) + 1]),
+  ...Object.values(BUILDINGS).map(([x, z]) => [x + 7, x + 11.5, z - 6.5, z + 6.5]),
   [-37, -7, -51, -33], [-2, 23, -47, -39], [26, 40, -47, -37], [-40, -8, 32, 50], [-13, 15, 31, 51], [18, 34, 34, 50],
   [60, 84, -38, -22], [60, 84, 26, 36], [192, 208, 30, 49], [141, 149, -37, -29], [171, 179, -37, -29],
 ];
@@ -1336,7 +1368,7 @@ for (const c of CIRCLES) for (let i = 0; i < 5; i++) { const a = i / 5 * Math.PI
 const rimPts = [];
 for (let x = -86; x <= 86; x += 5.5) for (const z of [-56.5, 56.5]) rimPts.push([x, z]);
 for (let x = 92; x <= 228; x += 5.5) for (const z of [-80.5, 80.5]) rimPts.push([x, z]);
-for (let z = -54; z <= 54; z += 5.5) if (Math.abs(z) > 12) rimPts.push([-86.5, z]);
+for (let z = -54; z <= 54; z += 5.5) if (z < -12) rimPts.push([-86.5, z]);   // the south side is visitor lot P3
 for (let z = -78; z <= 78; z += 5.5) rimPts.push([228.5, z]);
 for (const [x, z] of rimPts) (rand() < 0.5 ? pines : roundTrees).push([x + rand() - 0.5, z + rand() - 0.5, 0.8 + rand() * 0.5]);
 for (const [x1, x2] of [[-82, 80], [RB.x + RB.r + 4, CDS.x - CDS.r - 2]]) for (let x = x1; x <= x2; x += 9) for (const z of [-8.6, 8.6]) if (free(x, z, 0.1)) roundTrees.push([x, z, 0.75 + rand() * 0.25]);
@@ -1485,7 +1517,8 @@ function describe(h) {
   if (!h) return null;
   if (h.kind === 'spot') {
     const s = spotIds[h.index];
-    return `Spot ${s.id} · ${{ free: 'free', occupied: 'occupied', reserved: 'reserved', mine: 'your reservation' }[spotState[h.index]]}`;
+    return `Spot ${s.id} · ${{ free: 'free', occupied: 'occupied', reserved: 'reserved', mine: 'your reservation' }[spotState[h.index]]}`
+      + (s.zone === 'P3' ? ' · open lot, no reservation' : '');
   }
   if (h.kind === 'facility') return h.id === 'clubhouse' ? 'Clubhouse & gym · tap for memberships' : `${h.name} · tap to book`;
   if (h.kind === 'car') {
@@ -1600,7 +1633,7 @@ addEventListener('message', e => {
   if (msg.type === 'reset_view') { const v = homeView(); flyTo(v.pos, v.target, 900, () => (controls.autoRotate = true)); }
   if (msg.type === 'night') setNight(!!msg.value);
   if (msg.type === 'focus') {
-    const spot = { gate: [GX - 6, 2], clubhouse: [60, -28], P1: [47, -16], P2: [47, 16] }[msg.target];
+    const spot = { gate: [GX - 6, 2], clubhouse: [60, -28], P1: [47, -16], P2: [47, 16], P3: [-79, 30] }[msg.target];
     if (spot) {
       const target = new THREE.Vector3(spot[0], 0, spot[1]);
       const k = innerWidth < innerHeight ? 1.5 : 1;
