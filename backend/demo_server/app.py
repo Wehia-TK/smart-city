@@ -236,6 +236,14 @@ def demo_reset():
     return jsonify(ok=True)
 
 
+@app.get("/api/health")
+def health():
+    # "ephemeral" = Vercel without Upstash: every instance keeps its own copy of the data,
+    # so changes can appear and disappear between requests.
+    storage = "redis" if REDIS_URL else ("ephemeral" if DATA_FILE.startswith("/tmp") else "file")
+    return jsonify(ok=True, storage=storage)
+
+
 @app.get("/api/me")
 @require()
 def me():

@@ -35,24 +35,44 @@ class _MyHomeTabState extends State<MyHomeTab> {
     super.dispose();
   }
 
-  Future<void> _load() async {
+  // Background refreshes must never undo a tap. Each local change bumps _seq; a refresh
+  // that started before the latest change is discarded, and refreshes are ignored for a
+  // few seconds after a change (a Vercel instance can serve data up to 4 s old).
+  int _seq = 0;
+  DateTime _quietUntil = DateTime(0);
+
+  Future<void> _load({bool force = false}) async {
+    final seq = _seq;
     try {
       final s = Map<String, dynamic>.from(await api.get('/api/home') as Map);
-      if (!mounted) return;
-      setState(() => _state = s);
-      _frame.send({'type': 'state', 'state': s});
+      if (!mounted || seq != _seq) return;
+      if (!force && DateTime.now().isBefore(_quietUntil)) return;
+      _apply(s);
     } catch (_) {}
   }
 
+  void _apply(Map<String, dynamic> s) {
+    if (_sameState(s)) return;
+    setState(() => _state = s);
+    _frame.send({'type': 'state', 'state': s});
+  }
+
+  bool _sameState(Map<String, dynamic> s) =>
+      s.length == _state.length && s.entries.every((e) => _state[e.key] == e.value);
+
   Future<void> _set(String key, Object value, {bool fromScene = false}) async {
     if (!fromScene) sfxDevice(key, value);
+    final seq = ++_seq;
+    _quietUntil = DateTime.now().add(const Duration(seconds: 5));
     setState(() => _state = {..._state, key: value});
     _frame.send({'type': 'state', 'state': _state});
     final res = await guard(context, () => api.post('/api/home', {key: value}));
-    if (res != null && mounted) {
-      setState(() => _state = Map<String, dynamic>.from(res as Map));
+    if (!mounted || seq != _seq) return;          // a newer tap is in flight; its reply wins
+    if (res != null) {
+      _apply(Map<String, dynamic>.from(res as Map));
     } else {
-      _load();
+      _quietUntil = DateTime(0);
+      _load(force: true);                          // the change failed: show the real state
     }
   }
 
@@ -71,6 +91,7 @@ class _MyHomeTabState extends State<MyHomeTab> {
       child: ListView(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
         children: [
+          const StorageWarning(),
           Text('My home · $unit', style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w800)),
           const SizedBox(height: 4),
           Text('$lightsOn light${lightsOn == 1 ? '' : 's'} on · door ${_on('door_locked') ? 'locked' : 'unlocked'}',

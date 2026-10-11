@@ -40,6 +40,7 @@ class HomeTab extends StatelessWidget {
             ),
           ]),
           const SizedBox(height: 16),
+          const StorageWarning(),
 
           // Personal gate pass
           Card(

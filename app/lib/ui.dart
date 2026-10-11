@@ -250,3 +250,34 @@ class _SoundToggleState extends State<SoundToggle> {
         icon: Icon(_muted ? Icons.volume_off_rounded : Icons.volume_up_rounded),
       );
 }
+
+/// Warns when the server can't share data between requests (Vercel without Upstash Redis),
+/// which makes switches and lists flip between different copies of the data.
+class StorageWarning extends StatelessWidget {
+  const StorageWarning({super.key});
+
+  static final Future<dynamic> _health = api.get('/api/health').catchError((_) => null);
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<dynamic>(
+        future: _health,
+        builder: (_, snap) {
+          if (snap.data is! Map || snap.data['storage'] != 'ephemeral') return const SizedBox.shrink();
+          return Container(
+            margin: const EdgeInsets.only(bottom: 12),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(color: const Color(0xFFFFF7ED), borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: const Color(0xFFFDBA74))),
+            child: const Row(children: [
+              Icon(Icons.warning_amber_rounded, color: Color(0xFFC2410C)),
+              SizedBox(width: 10),
+              Expanded(
+                child: Text('Data isn\'t shared on this deployment yet, so changes may flip back. '
+                    'Add Upstash Redis to the Vercel project (see README).',
+                    style: TextStyle(fontSize: 13, color: Color(0xFF9A3412))),
+              ),
+            ]),
+          );
+        },
+      );
+}
