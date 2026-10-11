@@ -39,6 +39,7 @@ class GateEventTile extends StatelessWidget {
       'delivery' => Icons.delivery_dining_rounded,
       'manual' => Icons.touch_app_rounded,
       'club' => Icons.fitness_center_rounded,
+      'parking' => Icons.local_parking_rounded,
       _ => Icons.qr_code_scanner_rounded,
     };
     final subject = (e['subject'] as String?) ?? '';

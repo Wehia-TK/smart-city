@@ -3,13 +3,14 @@ import 'package:flutter/material.dart';
 import '../../ui.dart';
 import 'access_tab.dart';
 import 'deliveries_tab.dart';
+import 'parking_tab.dart';
 
-/// Everything that comes through the gate: visitor/ride passes and deliveries.
+/// Everything that comes through a gate: visitor/ride passes, deliveries and reserved parking.
 class AccessHub extends StatefulWidget {
   const AccessHub({super.key, required this.pendingDeliveries, required this.section});
   final int pendingDeliveries;
 
-  /// 0 = passes, 1 = deliveries. Lets the shell jump straight to deliveries.
+  /// 0 = passes, 1 = deliveries, 2 = parking. Lets the shell jump straight to a section.
   final ValueNotifier<int> section;
 
   @override
@@ -26,9 +27,12 @@ class _AccessHubState extends State<AccessHub> {
         builder: (_, section, _) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-            child: Row(children: [
-              const Expanded(child: Text('Gate access', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800))),
-              SegmentedButton<int>(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text('Gate access', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 8),
+              SizedBox(
+                width: double.infinity,
+                child: SegmentedButton<int>(
                 showSelectedIcon: false,
                 style: const ButtonStyle(visualDensity: VisualDensity.compact),
                 segments: [
@@ -43,9 +47,11 @@ class _AccessHubState extends State<AccessHub> {
                       child: const Text('Deliveries'),
                     ),
                   ),
+                  const ButtonSegment(value: 2, label: Text('Parking')),
                 ],
                 selected: {section},
                 onSelectionChanged: (s) => widget.section.value = s.first,
+              ),
               ),
             ]),
           ),
@@ -53,6 +59,7 @@ class _AccessHubState extends State<AccessHub> {
             child: IndexedStack(index: section, children: const [
               AccessTab(embedded: true),
               DeliveriesTab(embedded: true),
+              ParkingTab(),
             ]),
           ),
         ]),

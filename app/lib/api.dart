@@ -69,6 +69,9 @@ class Api {
   Future<dynamic> put(String path, Object body) =>
       _send(http.put(Uri.parse('$base$path'), headers: _headers, body: jsonEncode(body)));
 
+  Future<dynamic> patch(String path, Object body) =>
+      _send(http.patch(Uri.parse('$base$path'), headers: _headers, body: jsonEncode(body)));
+
   Future<dynamic> delete(String path) => _send(http.delete(Uri.parse('$base$path'), headers: _headers));
 
   Future<dynamic> _send(Future<http.Response> request) async {

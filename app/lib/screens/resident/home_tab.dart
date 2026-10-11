@@ -9,7 +9,7 @@ import '../../widgets/qr_dialog.dart';
 
 class HomeTab extends StatelessWidget {
   const HomeTab({super.key, required this.onNavigate, required this.onOpenFacility, required this.onSignOut, this.active = true, this.onOpenAlert});
-  final void Function(int tab) onNavigate;
+  final void Function(int tab, [int? section]) onNavigate;
   final void Function(String facility) onOpenFacility;
   final VoidCallback onSignOut;
   final bool active;
@@ -78,9 +78,11 @@ class HomeTab extends StatelessWidget {
           Row(children: [
             if (api.isOwner) _Quick(Icons.person_add_alt_1_rounded, 'Invite\nvisitor', () => onNavigate(1)),
             _Quick(Icons.local_taxi_rounded, 'Uber /\nCareem', () => onNavigate(1)),
-            _Quick(Icons.lightbulb_outline_rounded, 'Control\nmy home', () => onNavigate(3)),
+            _Quick(Icons.local_parking_rounded, 'Reserve\nparking', () => onNavigate(1, 2)),
             _Quick(Icons.sports_tennis_rounded, 'Book a\ncourt', () => onNavigate(2)),
           ]),
+          const SizedBox(height: 4),
+          _AccountStrip(onBills: () => onNavigate(4, 1), onRepairs: () => onNavigate(4, 2)),
 
           const SectionTitle('Compound'),
           ClipRRect(
@@ -130,6 +132,79 @@ class _Quick extends StatelessWidget {
                   Text(label, textAlign: TextAlign.center, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
                 ]),
               ),
+            ),
+          ),
+        ),
+      );
+}
+
+/// Balance due and open repair requests, one tap from each.
+class _AccountStrip extends StatelessWidget {
+  const _AccountStrip({required this.onBills, required this.onRepairs});
+  final VoidCallback onBills, onRepairs;
+
+  @override
+  Widget build(BuildContext context) => Row(children: [
+        Expanded(
+          child: Poller(
+            path: '/api/billing',
+            every: const Duration(seconds: 8),
+            builder: (_, d) => _StripCard(
+              icon: Icons.receipt_long_rounded,
+              color: const Color(0xFF0F172A),
+              title: d == null ? 'Bill' : egp(d['balance'] as num),
+              caption: d == null ? '' : (d['balance'] as num) > 0 ? 'Balance due' : 'All paid up',
+              onTap: onBills,
+            ),
+          ),
+        ),
+        Expanded(
+          child: Poller(
+            path: '/api/maintenance',
+            every: const Duration(seconds: 8),
+            builder: (_, d) {
+              final open = d == null ? 0 : (d as List).where((m) => !['done', 'cancelled'].contains(m['status'])).length;
+              return _StripCard(
+                icon: Icons.build_rounded,
+                color: const Color(0xFFEA580C),
+                title: open == 0 ? 'Repairs' : '$open open',
+                caption: open == 0 ? 'Report a problem' : 'Track your requests',
+                onTap: onRepairs,
+              );
+            },
+          ),
+        ),
+      ]);
+}
+
+class _StripCard extends StatelessWidget {
+  const _StripCard({required this.icon, required this.color, required this.title, required this.caption, required this.onTap});
+  final IconData icon;
+  final Color color;
+  final String title, caption;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4),
+        child: Card(
+          child: InkWell(
+            borderRadius: BorderRadius.circular(16),
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Row(children: [
+                IconBadge(icon, color: color, size: 36),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(title, maxLines: 1, overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+                    Text(caption, maxLines: 1, overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 12, color: Color(0xFF667085))),
+                  ]),
+                ),
+              ]),
             ),
           ),
         ),

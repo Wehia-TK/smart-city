@@ -28,8 +28,9 @@ from functools import wraps
 from flask import Flask, abort, g, jsonify, request, send_from_directory
 from itsdangerous import BadSignature, URLSafeSerializer
 
-from seed import (ALERT_KINDS, FACILITIES, MAX_UPCOMING_BOOKINGS, MEMBER_COURT_DISCOUNT, PLANS, POWER_W, SCHEMA,
-                  TARIFF, TRAFFIC_BASELINE, home_defaults, seed_data)
+from seed import (ALERT_KINDS, FACILITIES, LOTS, MAINTENANCE_CATEGORIES, MAX_PARKING_RESERVATIONS, MAX_UPCOMING_BOOKINGS,
+                  MEMBER_COURT_DISCOUNT, PARKING_EARLY_MIN, PARKING_RATE, PLANS, POWER_W, SCHEMA, TARIFF, TECHNICIANS,
+                  TRAFFIC_BASELINE, home_defaults, seed_data)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DATA_FILE = os.environ.get("SC_DATA") or ("/tmp/sc-data.json" if os.environ.get("VERCEL")
@@ -380,7 +381,13 @@ def gate_scan():
     body = request.get_json(force=True)
     token = body.get("token", "")
     with lock:
-        result = _clubhouse_checkin(token) if body.get("location") == "clubhouse" else _decide(token)
+        location = body.get("location")
+        if location == "clubhouse":
+            result = _clubhouse_checkin(token)
+        elif location in LOTS:
+            result = _lot_gate(token, location)
+        else:
+            result = _decide(token)
         commit()
     return jsonify(result)
 
@@ -403,6 +410,61 @@ def _clubhouse_checkin(token):
     plan = plan_by_id(m["plan"])
     until = datetime.fromtimestamp(m["end"]).strftime("%d %b")
     return log_gate("granted", f"{plan['name']} · until {until}", u["name"], u["unit"], kind="club", user_id=u["id"])
+
+
+LIVE = ("reserved", "parked", "upcoming")
+
+
+def _lot_gate(token, lot):
+    """Parking lot barrier: opens only for a QR with a reservation inside this lot. Accepts the
+    reservation's own QR (shareable with a guest), or a resident's / visitor's pass whose unit
+    has a reservation here right now."""
+    def deny(reason, subject="", unit=""):
+        return log_gate("denied", reason, subject, unit, kind="parking", zone=lot)
+
+    data = qr_verify(token)
+    if not data:
+        return deny("Invalid or tampered QR code")
+    if now() > data["exp"]:
+        return deny("QR code expired")
+    if data["kind"] == "r":
+        r = next((r for r in DB["reservations"] if r["id"] == data["id"]), None)
+        if not r:
+            return deny("Unknown reservation")
+        subject, unit, candidates = r["guest_name"] or r["user_name"], r["unit"], [r]
+    elif data["kind"] in ("m", "p"):
+        if data["kind"] == "m":
+            u = user_by_id(data["id"])
+            if not u or not u.get("active", True):
+                return deny("Resident access removed")
+            subject, unit = u["name"], u["unit"]
+        else:
+            p = next((p for p in DB["passes"] if p["id"] == data["id"]), None)
+            if not p or pass_status(p) != "active":
+                return deny("Pass is not valid")
+            subject, unit = p["name"], p["unit"]
+        candidates = [r for r in DB["reservations"] if r["unit"] == unit]
+    else:
+        return deny("Unknown QR type")
+
+    live = [r for r in candidates if reservation_status(r) in LIVE]
+    if not live:
+        if data["kind"] == "r":
+            return deny(f"Reservation {reservation_status(candidates[0])}", subject, unit)
+        return deny(f"No parking reservation for {unit}", subject, unit)
+    here = [r for r in live if r["lot"] == lot]
+    if not here:
+        r = live[0]
+        return deny(f"Reserved spot is in {r['lot']} ({r['spot']}), not {lot}", subject, unit)
+    r = min(here, key=lambda r: (r["entries"] > 0, r["start"]))
+    if now() < r["start"] - PARKING_EARLY_MIN * 60:
+        return deny(f"Reservation starts at {datetime.fromtimestamp(r['start']).strftime('%H:%M')}", subject, unit)
+    r["entries"] += 1
+    r["status"] = "parked"
+    set_spot(r["spot"], True)
+    until = datetime.fromtimestamp(r["end"]).strftime("%H:%M")
+    return log_gate("granted", f"Spot {r['spot']} · until {until}", subject, unit, kind="parking",
+                    zone=lot, spot=r["spot"], reservation_id=r["id"])
 
 
 def _decide(token):
@@ -440,6 +502,8 @@ def _decide(token):
                "Entered through the main gate" + (f" · {p['plate']}" if p["plate"] else ""))
         return log_gate("granted", f"{what} for {p['unit']}", subject, p["unit"], pass_id=p["id"])
 
+    if data["kind"] == "r":
+        return log_gate("denied", "Parking pass: scan it at the parking lot gate")
     return log_gate("denied", "Unknown QR type")
 
 
@@ -481,7 +545,8 @@ def gate_live():
         for e in DB["gate_events"]:
             if e["ts"] <= since:
                 break
-            events.append({k: e.get(k) for k in ("id", "ts", "kind", "decision", "unit", "pass_id", "delivery_id", "user_id")}
+            events.append({k: e.get(k) for k in ("id", "ts", "kind", "decision", "unit", "pass_id", "delivery_id", "user_id",
+                                                 "zone", "spot", "reservation_id")}
                           | ({"subject": e["subject"]} if staff else {}))
     return jsonify(now=time.time(), queue=gate_queue(g.user), events=list(reversed(events)))
 
@@ -588,13 +653,335 @@ def home_set():
 @app.get("/api/parking")
 @require()
 def parking():
+    """Spot sensors (simulated). Reserved spots are held empty until their car enters through
+    the lot gate; everything else comes and goes at random."""
+    held = {r["spot"]: r for r in DB["reservations"] if reservation_status(r) in LIVE}
     with lock:
         for s in DB["parking"]:
-            if random.random() < 0.04:
+            r = held.get(s["id"])
+            if r:
+                s["occupied"] = r["entries"] > 0
+            elif random.random() < 0.04:
                 s["occupied"] = not s["occupied"]
                 s["updated_at"] = now()
-    free = sum(1 for s in DB["parking"] if not s["occupied"])
-    return jsonify(spots=DB["parking"], free=free, total=len(DB["parking"]))
+    own = g.user.get("unit")
+    spots = [{**s, "reserved": s["id"] in held, "mine": s["id"] in held and held[s["id"]]["unit"] == own}
+             for s in DB["parking"]]
+    free = sum(1 for s in spots if not s["occupied"] and not s["reserved"])
+    lots = [{"id": k, "name": v,
+             "free": sum(1 for s in spots if s["zone"] == k and not s["occupied"] and not s["reserved"]),
+             "reserved": sum(1 for s in spots if s["zone"] == k and s["reserved"])} for k, v in LOTS.items()]
+    return jsonify(spots=spots, free=free, total=len(spots), lots=lots, rate=PARKING_RATE)
+
+
+# --------------------------------------------------------------------------- parking reservations
+
+def reservation_status(r):
+    if r["status"] in ("cancelled", "ended"):
+        return r["status"]
+    t = now()
+    if t > r["end"]:
+        return "expired"
+    if r["entries"] > 0:
+        return "parked"
+    return "upcoming" if t < r["start"] else "reserved"
+
+
+def public_reservation(r):
+    return {**r, "status": reservation_status(r), "lot_name": LOTS[r["lot"]]}
+
+
+def set_spot(spot, occupied):
+    for s in DB["parking"]:
+        if s["id"] == spot:
+            s["occupied"] = occupied
+            s["updated_at"] = now()
+
+
+@app.get("/api/parking/reservations")
+@require()
+def list_reservations():
+    if g.user["role"] in RESIDENT_ROLES:
+        items = [r for r in DB["reservations"] if r["unit"] == g.user["unit"]]
+    else:
+        items = [r for r in DB["reservations"] if reservation_status(r) in LIVE]
+    return jsonify([public_reservation(r) for r in sorted(items, key=lambda r: -r["created_at"])[:30]])
+
+
+@app.post("/api/parking/reservations")
+@require(*RESIDENT_ROLES)
+def reserve_spot():
+    body = request.get_json(force=True)
+    lot = body.get("lot")
+    if lot not in LOTS:
+        return jsonify(error="Choose P1 or P2"), 400
+    try:
+        hours = int(body.get("hours", 2))
+        start_in = float(body.get("start_in_hours", 0))
+    except (TypeError, ValueError):
+        return jsonify(error="hours must be a number"), 400
+    if not 1 <= hours <= 24:
+        return jsonify(error="Reservations are 1 to 24 hours"), 400
+    if not 0 <= start_in <= 48:
+        return jsonify(error="Reservations open up to 48 hours ahead"), 400
+    unit = g.user["unit"]
+    start = now() + int(start_in * 3600)
+    end = start + hours * 3600
+    with lock:
+        live = [r for r in DB["reservations"] if r["unit"] == unit and reservation_status(r) in LIVE]
+        if len(live) >= MAX_PARKING_RESERVATIONS:
+            return jsonify(error=f"Each unit can hold {MAX_PARKING_RESERVATIONS} parking reservations at a time. "
+                                 "Cancel or end one first."), 409
+        busy = {r["spot"] for r in DB["reservations"] if reservation_status(r) in LIVE
+                and r["start"] < end and start < r["end"]}
+        # Starting now: the spot must also be physically empty. Later: it's held empty from now on.
+        spot = next((s["id"] for s in DB["parking"] if s["zone"] == lot and s["id"] not in busy
+                     and (start_in > 0 or not s["occupied"])), None)
+        if not spot:
+            return jsonify(error=f"{lot} is full for that time. Try the other lot."), 409
+        guest = (body.get("guest_name") or "").strip()[:40]
+        r = {"id": uuid.uuid4().hex[:8], "unit": unit, "lot": lot, "spot": spot, "user_id": g.user["id"],
+             "user_name": g.user["name"], "guest_name": guest, "plate": (body.get("plate") or "").strip()[:20],
+             "start": start, "end": end, "price": hours * PARKING_RATE, "status": "reserved", "entries": 0,
+             "created_at": now()}
+        DB["reservations"].append(r)
+        set_spot(spot, False)
+        charge(unit, "parking", f"Parking {lot} · spot {spot} · {hours} h" + (f" ({guest})" if guest else ""),
+               r["price"], ref=r["id"])
+        commit()
+    return jsonify(public_reservation(r)), 201
+
+
+@app.delete("/api/parking/reservations/<rid>")
+@require(*RESIDENT_ROLES)
+def end_reservation(rid):
+    """Before the car has entered: cancel with a full refund. After: end it and free the spot (no refund)."""
+    with lock:
+        r = next((r for r in DB["reservations"] if r["id"] == rid and r["unit"] == g.user["unit"]), None)
+        if not r or reservation_status(r) not in LIVE:
+            return jsonify(error="Reservation not found or already over"), 404
+        if r["entries"] == 0:
+            r["status"] = "cancelled"
+            charge(r["unit"], "parking", f"Refund · cancelled parking {r['spot']}", -r["price"], ref=r["id"])
+        else:
+            r["status"] = "ended"
+            set_spot(r["spot"], False)
+        commit()
+    return jsonify(public_reservation(r))
+
+
+@app.get("/api/parking/reservations/<rid>/qr")
+@require(*RESIDENT_ROLES)
+def reservation_qr(rid):
+    r = next((r for r in DB["reservations"] if r["id"] == rid and r["unit"] == g.user["unit"]), None)
+    if not r:
+        return jsonify(error="Reservation not found"), 404
+    return jsonify(token=qr_sign("r", rid, r["end"]), expires_at=r["end"])
+
+
+# --------------------------------------------------------------------------- billing
+# Everything a resident pays for is posted to their unit's account and settled monthly.
+
+def charge(unit, kind, description, amount, ref=None):
+    DB["charges"].append({"id": uuid.uuid4().hex[:8], "unit": unit, "kind": kind, "description": description,
+                          "amount": amount, "ts": now(), "ref": ref})
+
+
+def unit_balance(unit):
+    return (sum(c["amount"] for c in DB["charges"] if c["unit"] == unit)
+            - sum(p["amount"] for p in DB["payments"] if p["unit"] == unit))
+
+
+def month_start_ts():
+    t = date.today()
+    return int(datetime(t.year, t.month, 1).timestamp())
+
+
+@app.get("/api/billing")
+@require(*RESIDENT_ROLES)
+def billing():
+    unit = g.user["unit"]
+    ms = month_start_ts()
+    mine = [c for c in DB["charges"] if c["unit"] == unit]
+    by_kind = {}
+    for c in mine:
+        if c["ts"] >= ms:
+            by_kind[c["kind"]] = by_kind.get(c["kind"], 0) + c["amount"]
+    t = date.today()
+    due = date(t.year + (t.month == 12), t.month % 12 + 1, 10)
+    items = [{**c, "type": "charge"} for c in mine] + \
+            [{**p, "type": "payment", "kind": "payment", "description": f"Payment · {p['method']}"}
+             for p in DB["payments"] if p["unit"] == unit]
+    items.sort(key=lambda i: -i["ts"])
+    return jsonify(unit=unit, balance=unit_balance(unit), month_total=sum(by_kind.values()), by_kind=by_kind,
+                   due_date=due.isoformat(), items=items[:60])
+
+
+@app.post("/api/billing/pay")
+@require("owner")
+def pay_balance():
+    """Demo only: records a payment for the full balance. No card details are collected."""
+    unit = g.user["unit"]
+    with lock:
+        amount = unit_balance(unit)
+        if amount <= 0:
+            return jsonify(error="Nothing to pay"), 409
+        p = {"id": uuid.uuid4().hex[:8], "unit": unit, "amount": amount, "ts": now(), "by": g.user["name"],
+             "method": "Card (demo)"}
+        DB["payments"].append(p)
+        commit()
+    return jsonify(p), 201
+
+
+@app.get("/api/admin/billing")
+@require("admin")
+def admin_billing():
+    ms = month_start_ts()
+    units = sorted({c["unit"] for c in DB["charges"]} | {p["unit"] for p in DB["payments"]})
+    rows = []
+    for u in units:
+        owner = next((x["name"] for x in DB["users"] if x.get("unit") == u and x["role"] == "owner"), "")
+        rows.append({"unit": u, "owner": owner, "balance": unit_balance(u),
+                     "month": sum(c["amount"] for c in DB["charges"] if c["unit"] == u and c["ts"] >= ms)})
+    by_kind = {}
+    for c in DB["charges"]:
+        if c["ts"] >= ms:
+            by_kind[c["kind"]] = by_kind.get(c["kind"], 0) + c["amount"]
+    return jsonify(outstanding=sum(r["balance"] for r in rows if r["balance"] > 0),
+                   billed_month=sum(by_kind.values()),
+                   collected_month=sum(p["amount"] for p in DB["payments"] if p["ts"] >= ms),
+                   by_kind=by_kind, units=sorted(rows, key=lambda r: -r["balance"]),
+                   recent=sorted(DB["charges"], key=lambda c: -c["ts"])[:15])
+
+
+# --------------------------------------------------------------------------- maintenance requests
+
+MAINT_FLOW = ["open", "assigned", "in_progress", "done"]
+
+
+def technician(tid):
+    return next((t for t in TECHNICIANS if t["id"] == tid), None)
+
+
+def public_request(m):
+    t = technician(m["technician"]) if m.get("technician") else None
+    return {**m, "category_label": MAINTENANCE_CATEGORIES.get(m["category"], m["category"]),
+            "technician_name": t["name"] if t else None}
+
+
+@app.get("/api/maintenance/meta")
+@require()
+def maintenance_meta():
+    return jsonify(categories=MAINTENANCE_CATEGORIES, technicians=TECHNICIANS)
+
+
+@app.get("/api/maintenance")
+@require()
+def list_maintenance():
+    if g.user["role"] in RESIDENT_ROLES:
+        items = [m for m in DB["maintenance"] if m["unit"] == g.user["unit"]]
+    else:
+        items = DB["maintenance"]
+    return jsonify([public_request(m) for m in sorted(items, key=lambda m: -m["created_at"])[:60]])
+
+
+@app.post("/api/maintenance")
+@require(*RESIDENT_ROLES)
+def create_maintenance():
+    body = request.get_json(force=True)
+    title = (body.get("title") or "").strip()
+    category = body.get("category")
+    if category not in MAINTENANCE_CATEGORIES:
+        return jsonify(error="Choose a category"), 400
+    if not title:
+        return jsonify(error="Describe the problem in a few words"), 400
+    t = now()
+    m = {"id": uuid.uuid4().hex[:8], "unit": g.user["unit"], "created_by": g.user["id"], "created_by_name": g.user["name"],
+         "category": category, "title": title[:80], "description": (body.get("description") or "").strip()[:500],
+         "where": "common" if body.get("where") == "common" else "unit",
+         "urgency": "urgent" if body.get("urgency") == "urgent" else "normal",
+         "preferred": body.get("preferred") or "Any time", "status": "open", "technician": None, "visit_at": None,
+         "fee": None, "rating": None, "created_at": t,
+         "history": [{"ts": t, "status": "open", "note": "Request received", "by": g.user["name"]}]}
+    with lock:
+        DB["maintenance"].append(m)
+        commit()
+    return jsonify(public_request(m)), 201
+
+
+@app.post("/api/maintenance/<mid>/cancel")
+@require(*RESIDENT_ROLES)
+def cancel_maintenance(mid):
+    with lock:
+        m = next((m for m in DB["maintenance"] if m["id"] == mid and m["unit"] == g.user["unit"]), None)
+        if not m:
+            return jsonify(error="Request not found"), 404
+        if m["status"] not in ("open", "assigned"):
+            return jsonify(error="A technician is already on it. Call the management office to cancel."), 409
+        m["status"] = "cancelled"
+        m["history"].append({"ts": now(), "status": "cancelled", "note": "Cancelled by resident", "by": g.user["name"]})
+        commit()
+    return jsonify(public_request(m))
+
+
+@app.post("/api/maintenance/<mid>/rate")
+@require(*RESIDENT_ROLES)
+def rate_maintenance(mid):
+    stars = int(request.get_json(force=True).get("stars", 0))
+    if not 1 <= stars <= 5:
+        return jsonify(error="Rate 1 to 5 stars"), 400
+    with lock:
+        m = next((m for m in DB["maintenance"] if m["id"] == mid and m["unit"] == g.user["unit"]), None)
+        if not m or m["status"] != "done":
+            return jsonify(error="You can rate a job once it's done"), 409
+        m["rating"] = stars
+        commit()
+    return jsonify(public_request(m))
+
+
+@app.patch("/api/admin/maintenance/<mid>")
+@require("admin")
+def update_maintenance(mid):
+    """Move a request along open -> assigned -> in_progress -> done (or cancel it). Completing it
+    with a fee posts that fee to the unit's bill. The resident is notified at every step."""
+    body = request.get_json(force=True)
+    status = body.get("status")
+    with lock:
+        m = next((m for m in DB["maintenance"] if m["id"] == mid), None)
+        if not m:
+            return jsonify(error="Request not found"), 404
+        if m["status"] in ("done", "cancelled"):
+            return jsonify(error=f"This request is already {m['status']}"), 409
+        if status not in MAINT_FLOW + ["cancelled"]:
+            return jsonify(error="Unknown status"), 400
+        note = (body.get("note") or "").strip()
+        if status == "assigned":
+            tech = technician(body.get("technician"))
+            if not tech:
+                return jsonify(error="Choose a technician"), 400
+            m["technician"] = tech["id"]
+            m["visit_at"] = now() + int(float(body.get("visit_in_hours") or 2) * 3600)
+            note = note or f"{tech['name']} will visit {datetime.fromtimestamp(m['visit_at']).strftime('%a %H:%M')}"
+        elif status == "in_progress":
+            note = note or "The technician is working on it"
+        elif status == "done":
+            try:
+                fee = int(body.get("fee") or 0)
+            except (TypeError, ValueError):
+                return jsonify(error="Fee must be a number"), 400
+            if fee < 0:
+                return jsonify(error="Fee can't be negative"), 400
+            m["fee"] = fee
+            if fee:
+                charge(m["unit"], "maintenance", m["title"], fee, ref=m["id"])
+            note = (note or "Job completed") + (f" · EGP {fee:,} added to your bill" if fee else " · no charge")
+        else:
+            note = note or "Cancelled by management"
+        m["status"] = status
+        m["history"].append({"ts": now(), "status": status, "note": note, "by": g.user["name"]})
+        notify(m["unit"], "maintenance", f"Maintenance: {m['title']}", note)
+        commit()
+    return jsonify(public_request(m))
 
 
 @app.get("/api/env")
@@ -731,6 +1118,7 @@ def create_booking():
              "user_name": g.user["name"], "date": day, "hour": hour, "price": court_price(fac, g.user),
              "status": "booked", "created_at": now()}
         DB["bookings"].append(b)
+        charge(b["unit"], "court", f"{fac['name']} · {d.strftime('%a %d %b')} {hour:02d}:00", b["price"], ref=b["id"])
         commit()
     return jsonify({**b, "facility_name": fac["name"], "facility_type": fac["type"], "upcoming": True}), 201
 
@@ -745,6 +1133,8 @@ def cancel_booking(bid):
         if slot_start(b["date"], b["hour"]) <= now():
             return jsonify(error="This booking has already started"), 409
         b["status"] = "cancelled"
+        fac = facility_by_id(b["facility"])
+        charge(b["unit"], "court", f"Refund · cancelled {fac['name']} {b['hour']:02d}:00", -b["price"], ref=b["id"])
         commit()
     return jsonify(ok=True)
 
@@ -799,6 +1189,7 @@ def subscribe():
              "start": start, "end": start + plan["months"] * 30 * 86400, "auto_renew": True,
              "price": plan["price"], "status": "active", "created_at": start}
         DB["memberships"].append(m)
+        charge(unit, "membership", plan["name"], plan["price"], ref=m["id"])
         commit()
     return jsonify(public_membership(m)), 201
 
@@ -1022,7 +1413,7 @@ def admin_analytics():
     midnight = datetime.combine(date.today(), datetime.min.time()).timestamp()
     real = [0] * 24
     for e in DB["gate_events"]:
-        if e["ts"] >= midnight and e["decision"] == "granted" and e["kind"] != "club":
+        if e["ts"] >= midnight and e["decision"] == "granted" and e["kind"] not in ("club", "parking"):
             real[datetime.fromtimestamp(e["ts"]).hour] += 1
     entries = [{"hour": h, "typical": TRAFFIC_BASELINE[h], "today": real[h]} for h in range(now_dt.hour + 1)]
     days = []
@@ -1070,6 +1461,8 @@ def admin_overview():
     active = [p for p in DB["passes"] if pass_status(p) == "active"]
     today = now() - 86400
     return jsonify(units=len(DB["units"]), occupied_units=len({u["unit"] for u in residents}),
+                   open_requests=sum(1 for m in DB["maintenance"] if m["status"] in ("open", "assigned", "in_progress")),
+                   outstanding=sum(max(0, unit_balance(u)) for u in {c["unit"] for c in DB["charges"]}),
                    residents=len(residents), active_passes=len(active),
                    entries_24h=sum(1 for e in DB["gate_events"] if e["ts"] > today and e["decision"] == "granted"),
                    denied_24h=sum(1 for e in DB["gate_events"] if e["ts"] > today and e["decision"] == "denied"),

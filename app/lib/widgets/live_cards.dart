@@ -88,13 +88,13 @@ class ParkingCard extends StatelessWidget {
         onData: onData,
         builder: (_, d) {
           if (d == null) return const StatCard(icon: Icons.local_parking_rounded, label: 'Parking', value: '—');
-          final spots = List<Map>.from(d['spots'] as List);
-          int free(String z) => spots.where((s) => s['zone'] == z && s['occupied'] != true).length;
+          final lots = List<Map>.from(d['lots'] as List? ?? []);
+          final reserved = lots.fold<int>(0, (n, l) => n + (l['reserved'] as int));
           return StatCard(
             icon: Icons.local_parking_rounded,
             label: 'Parking free',
             value: '${d['free']} / ${d['total']}',
-            caption: 'P1: ${free('P1')} · P2: ${free('P2')}',
+            caption: '${lots.map((l) => '${l['id']}: ${l['free']}').join(' · ')} · $reserved reserved',
             color: const Color(0xFF2563EB),
           );
         },

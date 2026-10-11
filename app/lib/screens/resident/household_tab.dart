@@ -7,7 +7,10 @@ import '../../widgets/qr_dialog.dart';
 
 /// People registered to the unit. The owner adds and removes them; each gets a personal gate QR.
 class HouseholdTab extends StatefulWidget {
-  const HouseholdTab({super.key});
+  const HouseholdTab({super.key, this.embedded = false});
+
+  /// Inside the Unit hub, which shows its own title.
+  final bool embedded;
 
   @override
   State<HouseholdTab> createState() => _HouseholdTabState();
@@ -68,14 +71,15 @@ class _HouseholdTabState extends State<HouseholdTab> {
     members.sort((a, b) => (a['role'] == 'owner' ? 0 : 1).compareTo(b['role'] == 'owner' ? 0 : 1));
     final me = api.user!['id'];
 
-    return SafeArea(
-      child: RefreshIndicator(
+    final list = RefreshIndicator(
         onRefresh: _load,
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+          padding: EdgeInsets.fromLTRB(16, widget.embedded ? 4 : 12, 16, 24),
           children: [
-            const Text('Household', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800)),
-            const SizedBox(height: 4),
+            if (!widget.embedded) ...[
+              const Text('Household', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 4),
+            ],
             Text(
               api.isOwner
                   ? 'Register family and staff. Each person gets their own gate pass.'
@@ -118,8 +122,8 @@ class _HouseholdTabState extends State<HouseholdTab> {
                 ),
           ],
         ),
-      ),
-    );
+      );
+    return widget.embedded ? list : SafeArea(child: list);
   }
 
   static String _relationLabel(String? r) => switch (r) {

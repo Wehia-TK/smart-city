@@ -85,7 +85,14 @@ class _GatePageState extends State<_GatePage> {
   final _manual = TextEditingController();
   Map? _last;
   bool _busy = false;
-  String _location = 'gate';      // or 'clubhouse': the same personal QR checks members into the gym
+  // 'gate', 'clubhouse' (the same personal QR checks members into the gym) or a parking lot
+  // gate 'P1' / 'P2', which only opens for a reservation inside that lot.
+  String _location = 'gate';
+
+  void _setLocation(String l) {
+    setState(() { _location = l; _last = null; });
+    _map.send({'type': 'focus', 'target': l});
+  }
 
   Future<void> _check(String token) async {
     if (_busy || token.trim().isEmpty) return;
@@ -126,22 +133,27 @@ class _GatePageState extends State<_GatePage> {
       ),
     );
     final side = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      SegmentedButton<String>(
-        segments: const [
-          ButtonSegment(value: 'gate', icon: Icon(Icons.door_sliding_rounded), label: Text('Main gate')),
-          ButtonSegment(value: 'clubhouse', icon: Icon(Icons.fitness_center_rounded), label: Text('Clubhouse')),
-        ],
-        selected: {_location},
-        onSelectionChanged: (s) => setState(() { _location = s.first; _last = null; }),
-      ),
+      const Text('Scanner location', style: TextStyle(fontWeight: FontWeight.w600, color: Color(0xFF344054))),
+      const SizedBox(height: 6),
+      Wrap(spacing: 8, runSpacing: 8, children: [
+        for (final (v, icon, l) in const [
+          ('gate', Icons.door_sliding_rounded, 'Main gate'),
+          ('clubhouse', Icons.fitness_center_rounded, 'Clubhouse'),
+          ('P1', Icons.local_parking_rounded, 'Parking P1'),
+          ('P2', Icons.local_parking_rounded, 'Parking P2'),
+        ])
+          ChoiceChip(avatar: Icon(icon, size: 18), label: Text(l), selected: _location == v, onSelected: (_) => _setLocation(v)),
+      ]),
       const SizedBox(height: 12),
       _ResultCard(_last, location: _location),
-      const SizedBox(height: 12),
-      FilledButton.tonalIcon(
-        onPressed: _openManually,
-        icon: const Icon(Icons.door_sliding_rounded),
-        label: const Text('Open gate manually'),
-      ),
+      if (_location == 'gate') ...[
+        const SizedBox(height: 12),
+        FilledButton.tonalIcon(
+          onPressed: _openManually,
+          icon: const Icon(Icons.door_sliding_rounded),
+          label: const Text('Open gate manually'),
+        ),
+      ],
       const SizedBox(height: 12),
       TextField(
         controller: _manual,
@@ -166,7 +178,7 @@ class _GatePageState extends State<_GatePage> {
       ),
       const Padding(
         padding: EdgeInsets.only(top: 6),
-        child: Text('Live gate: tap a waiting car to see its pass', style: TextStyle(fontSize: 12, color: Color(0xFF667085))),
+        child: Text('Live map: tap a waiting car to see its pass. Choosing a scanner location moves the camera there.', style: TextStyle(fontSize: 12, color: Color(0xFF667085))),
       ),
     ]);
 
@@ -204,7 +216,8 @@ class _ResultCard extends StatelessWidget {
             IconBadge(Icons.qr_code_scanner_rounded, size: 56),
             SizedBox(height: 12),
             Text('Waiting for a pass', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
-            Text('Hold a resident, visitor or ride QR up to the camera.\nAt the clubhouse, residents show their personal pass.',
+            Text('Hold a resident, visitor or ride QR up to the camera.\nAt the clubhouse, residents show their personal pass.\n'
+                'At a parking lot, only a reservation for that lot opens the barrier.',
                 textAlign: TextAlign.center, style: TextStyle(color: Color(0xFF667085))),
           ]),
         ),
@@ -220,7 +233,12 @@ class _ResultCard extends StatelessWidget {
         child: Column(children: [
           Icon(granted ? Icons.check_circle_rounded : Icons.cancel_rounded, color: Colors.white, size: 64),
           const SizedBox(height: 8),
-          Text(location == 'clubhouse' ? (granted ? 'WELCOME TO THE CLUB' : 'NO CLUB ACCESS') : (granted ? 'ACCESS GRANTED' : 'ACCESS DENIED'),
+          Text(switch (location) {
+                'clubhouse' => granted ? 'WELCOME TO THE CLUB' : 'NO CLUB ACCESS',
+                'P1' || 'P2' => granted ? 'BARRIER UP · ${result!['spot']}' : 'NO ENTRY TO $location',
+                _ => granted ? 'ACCESS GRANTED' : 'ACCESS DENIED',
+              },
+              textAlign: TextAlign.center,
               style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w900, letterSpacing: 1)),
           if (subject.isNotEmpty)
             Text(subject, style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w600),

@@ -18,7 +18,7 @@
 | **Irrigation** | Scheduled | Opens valves at set times for set durations. No sensing logic. |
 | **Waste collection** | Scheduled | Software only: a collection schedule per zone, with reminders to residents and staff. |
 
-Dropped from IIC: the Watson chatbot (replaced by app forms) and bill payments.
+Dropped from IIC: the Watson chatbot (replaced by app forms). Bill payments come back as a **unit account**: courts, memberships, parking reservations and repair fees are posted to one monthly bill per unit. A real payment gateway is out of scope.
 Stretch goals: fingerprint access at the pedestrian gate, OTA firmware updates, bin fill-level sensing, and guiding a car from the gate to a free parking spot.
 
 ---

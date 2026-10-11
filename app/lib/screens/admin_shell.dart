@@ -9,6 +9,7 @@ import '../widgets/gate_log.dart';
 import '../widgets/live_cards.dart';
 import 'admin_facilities.dart';
 import 'admin_more.dart';
+import 'admin_services.dart';
 
 /// Compound management dashboard.
 class AdminShell extends StatefulWidget {
@@ -32,6 +33,8 @@ class _AdminShellState extends State<AdminShell> {
       (Icons.campaign_rounded, 'Notices'),
       (Icons.apartment_rounded, 'Units'),
       (Icons.sports_tennis_rounded, 'Facilities'),
+      (Icons.build_rounded, 'Maintenance'),
+      (Icons.receipt_long_rounded, 'Billing'),
       (Icons.history_rounded, 'Gate log'),
       (Icons.tune_rounded, 'Settings'),
     ];
@@ -42,6 +45,8 @@ class _AdminShellState extends State<AdminShell> {
       const AdminNotices(),
       const _Units(),
       const AdminFacilities(),
+      const AdminMaintenance(),
+      const AdminBilling(),
       const _Log(),
       const _Settings(),
     ];
@@ -61,7 +66,7 @@ class _AdminShellState extends State<AdminShell> {
     ]);
 
     if (!wide) {
-      // Eight sections don't fit a bottom bar on a phone: use a side menu instead.
+      // Ten sections don't fit a bottom bar on a phone: use a side menu instead.
       return Scaffold(
         appBar: AppBar(title: Text(destinations[_tab].$2), actions: [signOut]),
         drawer: NavigationDrawer(
@@ -125,6 +130,9 @@ class _Overview extends StatelessWidget {
               (Icons.qr_code_2_rounded, 'Active passes', v('active_passes'), 'visitors and rides', const Color(0xFF0284C7)),
               (Icons.login_rounded, 'Entries (24h)', v('entries_24h'), '${v('denied_24h')} denied', success),
               (Icons.delivery_dining_rounded, 'Pending deliveries', v('pending_deliveries'), 'awaiting residents', amber),
+              (Icons.build_rounded, 'Open repairs', v('open_requests'), 'maintenance requests', const Color(0xFFEA580C)),
+              (Icons.account_balance_wallet_rounded, 'Outstanding', d == null ? '—' : egp(d['outstanding'] as num), 'owed by units',
+                  const Color(0xFF7C3AED)),
             ])
               SizedBox(width: 210, child: StatCard(icon: icon, label: label, value: value, caption: caption, color: color)),
             const SizedBox(width: 210, child: ParkingCard()),

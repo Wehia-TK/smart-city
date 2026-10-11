@@ -8,13 +8,13 @@ Unit code = <building>-<floor><unit>, e.g. C-302 = building C, floor 3, unit 02.
 """
 import random
 import time
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 BUILDING_FLOORS = {**{b: 4 for b in "ABCDEFGHIJKL"}, **{b: 8 for b in "MNOPQRSTU"}}
 VILLAS = 14
 UNITS_PER_FLOOR = 2
 DEMO_PASSWORD = "demo123"
-SCHEMA = 4                       # bump when the data shape changes; older data files are re-seeded
+SCHEMA = 5                       # bump when the data shape changes; older data files are re-seeded
 
 # Courts open 08:00-23:00 in one-hour slots. Prices in EGP per hour.
 FACILITIES = [
@@ -56,6 +56,26 @@ ALERT_KINDS = {
     "water": {"label": "Water leak", "advice": "Water to the building is being shut off. Avoid basement and ground-floor storage."},
 }
 MEMBER_COURT_DISCOUNT = 0.2
+
+# Gated parking lots: the barrier only opens for a QR with a reservation inside that lot.
+LOTS = {"P1": "Parking P1 · by the clubhouse", "P2": "Parking P2 · by the market"}
+PARKING_RATE = 20                # EGP per hour, billed to the unit
+MAX_PARKING_RESERVATIONS = 2     # active or upcoming, per unit
+PARKING_EARLY_MIN = 15           # the gate accepts a reservation this many minutes before it starts
+
+# Monthly compound service charge (security, cleaning, landscaping), billed on the 1st.
+SERVICE_CHARGE = {"apartment": 1250, "villa": 3000}
+
+MAINTENANCE_CATEGORIES = {
+    "plumbing": "Plumbing", "electrical": "Electrical", "ac": "Air conditioning", "carpentry": "Carpentry",
+    "painting": "Painting", "appliance": "Appliances", "pest": "Pest control", "other": "Other",
+}
+TECHNICIANS = [
+    {"id": "t-ahmed", "name": "Ahmed Saleh", "skills": ["plumbing", "pest", "other"]},
+    {"id": "t-mostafa", "name": "Mostafa Gamal", "skills": ["electrical", "appliance", "other"]},
+    {"id": "t-hossam", "name": "Hossam Ezz", "skills": ["ac", "appliance"]},
+    {"id": "t-ramy", "name": "Ramy Fouad", "skills": ["carpentry", "painting", "other"]},
+]
 
 
 def home_defaults():
@@ -129,7 +149,7 @@ def seed_data():
          "status": "approved", "created_at": now - 7200, "decided_at": now - 7150, "decided_by": "Omar Hassan"},
     ]
 
-    parking = [{"id": f"{zone}{i:02d}", "zone": zone, "occupied": rng.random() < 0.6, "updated_at": now}
+    parking = [{"id": f"{zone}-{i:02d}", "zone": zone, "occupied": rng.random() < 0.5, "updated_at": now}
                for zone in ("P1", "P2") for i in range(1, 13)]
 
     home = {code: home_defaults() for code in units}
@@ -169,7 +189,68 @@ def seed_data():
          "priority": "important", "author": "Compound Admin", "created_at": now - 26 * 3600},
     ]
 
-    return {"schema": SCHEMA, "settings": {"invite_limit": 5}, "units": units, "users": users, "passes": passes,
+    # Billing ledger: every charge to a unit (positive) or refund (negative), and payments.
+    charges, payments = [], []
+    month_start = int(datetime(today.year, today.month, 1).timestamp())
+    last_month = (date(today.year, today.month, 1) - timedelta(days=1)).replace(day=1)
+    last_month_start = int(datetime(last_month.year, last_month.month, 1).timestamp())
+
+    def charge(unit, kind, desc, amount, ts, ref=None):
+        charges.append({"id": f"c-seed{len(charges)}", "unit": unit, "kind": kind, "description": desc,
+                        "amount": amount, "ts": ts, "ref": ref})
+
+    occupied = sorted({u["unit"] for u in users if u.get("unit")})
+    for unit in occupied:
+        fee = SERVICE_CHARGE["villa" if unit.startswith("V-") else "apartment"]
+        charge(unit, "service", f"Service charge · {last_month.strftime('%B %Y')}", fee, last_month_start)
+        charge(unit, "service", f"Service charge · {today.strftime('%B %Y')}", fee, month_start)
+    for m in memberships:
+        plan = next(p for p in PLANS if p["id"] == m["plan"])
+        charge(m["unit"], "membership", plan["name"], m["price"], m["start"], m["id"])
+    # Last month's statements were settled on the 10th.
+    for unit in occupied:
+        owed = sum(c["amount"] for c in charges if c["unit"] == unit and c["ts"] < month_start)
+        if owed:
+            payments.append({"id": f"pay-seed{len(payments)}", "unit": unit, "amount": owed, "ts": min(month_start + 9 * 86400, now - 3600),
+                             "by": "Bank transfer", "method": "Bank transfer"})
+    charge("C-302", "court", "Padel Court 1 · last Thursday 19:00", 300, now - 4 * 86400)
+    charge("C-302", "parking", "Parking P2 · 3 h (guest)", 60, now - 2 * 86400)
+
+    maintenance = [
+        {"id": "mt-seed1", "unit": "C-302", "created_by": "u-omar", "created_by_name": "Omar Hassan",
+         "category": "plumbing", "title": "Kitchen sink is leaking", "description": "Water drips from the pipe under the sink.",
+         "where": "unit", "urgency": "normal", "preferred": "Afternoon", "status": "assigned",
+         "technician": "t-ahmed", "visit_at": now + 20 * 3600, "fee": None, "rating": None, "created_at": now - 5 * 3600,
+         "history": [{"ts": now - 5 * 3600, "status": "open", "note": "Request received", "by": "Omar Hassan"},
+                     {"ts": now - 4 * 3600, "status": "assigned", "note": "Ahmed Saleh will visit tomorrow afternoon",
+                      "by": "Compound Admin"}]},
+        {"id": "mt-seed2", "unit": "A-101", "created_by": "u-mariam", "created_by_name": "Mariam Adel",
+         "category": "ac", "title": "Bedroom AC not cooling", "description": "", "where": "unit", "urgency": "normal",
+         "preferred": "Morning", "status": "done", "technician": "t-hossam", "visit_at": now - 3 * 86400, "fee": 350,
+         "rating": 5, "created_at": now - 4 * 86400,
+         "history": [{"ts": now - 4 * 86400, "status": "open", "note": "Request received", "by": "Mariam Adel"},
+                     {"ts": now - 3 * 86400, "status": "done", "note": "Gas recharged, filter cleaned", "by": "Compound Admin"}]},
+        {"id": "mt-seed3", "unit": "E-202", "created_by": "u-karim", "created_by_name": "Karim Nabil",
+         "category": "electrical", "title": "Corridor light on floor 2 is out", "description": "Outside my door.",
+         "where": "common", "urgency": "normal", "preferred": "Any time", "status": "open", "technician": None,
+         "visit_at": None, "fee": None, "rating": None, "created_at": now - 2 * 3600,
+         "history": [{"ts": now - 2 * 3600, "status": "open", "note": "Request received", "by": "Karim Nabil"}]},
+    ]
+    charge("A-101", "maintenance", "Bedroom AC not cooling", 350, now - 3 * 86400, "mt-seed2")
+
+    # Another unit's guest reservation, so the lot shows a reserved spot.
+    reservations = [
+        {"id": "r-seed1", "unit": "A-101", "lot": "P2", "spot": "P2-03", "user_id": "u-mariam", "user_name": "Mariam Adel",
+         "guest_name": "Guest", "plate": "", "start": now - 1800, "end": now + 3 * 3600, "price": 80,
+         "status": "reserved", "entries": 0, "created_at": now - 1800},
+    ]
+    charge("A-101", "parking", "Parking P2 · spot P2-03 · 4 h (Guest)", 80, now - 1800, "r-seed1")
+    for s in parking:
+        if s["id"] == "P2-03":
+            s["occupied"] = False
+
+    return {"schema": SCHEMA, "charges": charges, "payments": payments, "maintenance": maintenance,
+            "reservations": reservations, "settings": {"invite_limit": 5}, "units": units, "users": users, "passes": passes,
             "alerts": [], "announcements": announcements, "notifications": [], "energy": {},
             "gate_events": events, "deliveries": deliveries, "parking": parking, "home": home,
             "bookings": bookings, "memberships": memberships}

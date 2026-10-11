@@ -10,8 +10,8 @@ import '../widgets/community.dart';
 import 'resident/access_hub.dart';
 import 'resident/club_tab.dart';
 import 'resident/home_tab.dart';
-import 'resident/household_tab.dart';
 import 'resident/my_home_tab.dart';
+import 'resident/unit_hub.dart';
 
 class ResidentShell extends StatefulWidget {
   const ResidentShell({super.key, required this.onSignOut});
@@ -28,6 +28,7 @@ class _ResidentShellState extends State<ResidentShell> {
   int _pending = 0;
   final _clubRequests = ValueNotifier<String?>(null);
   final _accessSection = ValueNotifier<int>(0);
+  final _unitSection = ValueNotifier<int>(0);
 
   @override
   void initState() {
@@ -54,8 +55,12 @@ class _ResidentShellState extends State<ResidentShell> {
       for (final n in res['items'] as List) {
         final announcement = n['kind'] == 'announcement';
         sfx(announcement ? 'chime' : 'notify');
-        _showNotice(announcement ? Icons.campaign_rounded : Icons.directions_walk_rounded,
-            announcement ? 'Announcement: ${n['title']}' : n['title'] as String, n['body'] as String);
+        final icon = switch (n['kind']) {
+          'announcement' => Icons.campaign_rounded,
+          'maintenance' => Icons.build_rounded,
+          _ => Icons.directions_walk_rounded,
+        };
+        _showNotice(icon, announcement ? 'Announcement: ${n['title']}' : n['title'] as String, n['body'] as String);
       }
     } catch (_) {}
   }
@@ -108,6 +113,7 @@ class _ResidentShellState extends State<ResidentShell> {
     _deliveryTimer?.cancel();
     _clubRequests.dispose();
     _accessSection.dispose();
+    _unitSection.dispose();
     super.dispose();
   }
 
@@ -172,7 +178,12 @@ class _ResidentShellState extends State<ResidentShell> {
     if (mounted) _checkDeliveries();
   }
 
-  void _go(int i) => setState(() => _tab = i);
+  /// Switch tab, optionally to a section inside it (Access: passes/deliveries/parking,
+  /// Unit: people/bills/repairs).
+  void _go(int i, [int? section]) {
+    if (section != null) (i == 1 ? _accessSection : _unitSection).value = section;
+    setState(() => _tab = i);
+  }
 
   /// From the 3D map: open a court's booking sheet, or the plans for the clubhouse.
   void _openFacility(String id) {
@@ -187,7 +198,7 @@ class _ResidentShellState extends State<ResidentShell> {
       AccessHub(pendingDeliveries: _pending, section: _accessSection),
       ClubTab(requests: _clubRequests),
       MyHomeTab(active: _tab == 3),
-      const HouseholdTab(),
+      UnitHub(section: _unitSection, active: _tab == 4),
     ];
     return Scaffold(
       body: PhoneWidth(child: IndexedStack(index: _tab, children: tabs)),
@@ -206,7 +217,7 @@ class _ResidentShellState extends State<ResidentShell> {
             const NavigationDestination(
                 icon: Icon(Icons.sports_tennis_outlined), selectedIcon: Icon(Icons.sports_tennis_rounded), label: 'Club'),
             const NavigationDestination(icon: Icon(Icons.view_in_ar_outlined), selectedIcon: Icon(Icons.view_in_ar_rounded), label: 'My Home'),
-            const NavigationDestination(icon: Icon(Icons.groups_outlined), selectedIcon: Icon(Icons.groups_rounded), label: 'Household'),
+            const NavigationDestination(icon: Icon(Icons.apartment_outlined), selectedIcon: Icon(Icons.apartment_rounded), label: 'Unit'),
           ],
         ),
       ),

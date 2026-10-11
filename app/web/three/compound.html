@@ -707,10 +707,26 @@ for (const [name, cx, cz] of [['P1', 52, -16], ['P2', 52, 16]]) {
   for (let i = 0; i < 12; i++) {
     const row = Math.floor(i / 6), col = i % 6;
     const x = cx - 6.5 + col * 2.6, z = cz + (row === 0 ? -3.4 : 3.4);
-    spotIds.push({ id: `${name}${String(i + 1).padStart(2, '0')}`, x, z, row });
+    spotIds.push({ id: `${name}-${String(i + 1).padStart(2, '0')}`, zone: name, x, z, row });
     lotLines.push(matrixOf(x - 1.3, 0.045, z), matrixOf(x + 1.3, 0.045, z));
   }
   label(scene, `Parking ${name}`, cx, 4.6, cz, 2.2);
+}
+// Gated lots: a barrier at each entrance (x 41-43) that only lifts for a reservation in that lot.
+const lotBooms = {};
+for (const [name, z, dir] of [['P1', -18.3, 1], ['P2', 18.3, -1]]) {
+  box(0.5, 1.2, 0.5, 0x334155, 42, 0.6, z);
+  box(0.35, 1.1, 0.3, 0xf59e0b, 40.9, 0.55, z - dir * 0.2);          // QR reader pedestal
+  box(0.3, 0.3, 0.05, 0x0f172a, 40.9, 1.0, z - dir * 0.2 - 0.16);
+  const pivot = new THREE.Group();
+  pivot.position.set(42, 1.15, z);
+  const arm = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.18, 4.4), boomMat);
+  arm.position.z = dir * 2.2;
+  arm.castShadow = true;
+  pivot.add(arm);
+  scene.add(pivot);
+  lotBooms[name] = { pivot, dir, open: 0, until: 0 };
+  label(scene, `${name} · reserved only`, 40.6, 3.2, z - dir * 0.6, 1.3, { color: '#ffffff', bg: 'rgba(37,99,235,.9)' });
 }
 instanced(scene, new THREE.PlaneGeometry(0.12, 4.6).rotateX(-Math.PI / 2), white, lotLines, null, { cast: false });
 const spotMarker = new THREE.InstancedMesh(new THREE.PlaneGeometry(2.1, 4.3).rotateX(-Math.PI / 2),
@@ -739,11 +755,19 @@ const lotCars = {};
   instanced(scene, carCabinGeo, carCabinMat, ms);
 }
 const hidden = new THREE.Matrix4().makeScale(0, 0, 0);
+const SPOT_COLORS = { free: 0x22c55e, occupied: 0xef4444, reserved: 0x3b82f6, mine: 0xf59e0b };
+const spotState = spotIds.map(() => 'free');
+const incoming = new Set();          // spots a car is driving to right now (still drawn empty)
+const arrived = new Map();           // spot -> time a car parked there (until the server catches up)
+let lastSpots = [];
 function setParking(spots) {
-  const byId = new Map(spots.map(s => [s.id, s.occupied]));
+  lastSpots = spots;
+  const byId = new Map(spots.map(s => [s.id, s]));
   spotIds.forEach((s, i) => {
-    const occ = byId.get(s.id) || false;
-    spotMarker.setColorAt(i, new THREE.Color(occ ? 0xef4444 : 0x22c55e));
+    const d = byId.get(s.id) || {};
+    const occ = !incoming.has(s.id) && (d.occupied || performance.now() - (arrived.get(s.id) || -1e9) < 10000);
+    spotState[i] = occ ? 'occupied' : d.mine ? 'mine' : d.reserved ? 'reserved' : 'free';
+    spotMarker.setColorAt(i, new THREE.Color(SPOT_COLORS[spotState[i]]));
     const m = occ ? matrixOf(s.x, 0, s.z, s.row === 0 ? 0 : Math.PI) : hidden;
     lotCars.body.setMatrixAt(i, m);
     lotCars.cabin.setMatrixAt(i, m);
@@ -1150,6 +1174,10 @@ function frontCar() {
   return [...queueCars.values()].filter(c => c.state === 'wait' || c.state === 'arrive').sort((a, b) => b.x - a.x)[0];
 }
 function onGateEvent(e) {
+  if (e.kind === 'parking') {                   // lot barriers: only granted reservations drive in
+    if (e.decision === 'granted' && e.spot && lotBooms[e.zone]) lotCar(e.zone, e.spot);
+    return;
+  }
   const qid = e.pass_id ? `p:${e.pass_id}` : e.delivery_id ? `d:${e.delivery_id}` : null;
   if (qid) {
     const car = queueCars.get(qid);
@@ -1231,6 +1259,7 @@ function stepTraffic(dt, t) {
       else if (c.state === 'arrive') { c.state = 'wait'; c.speed = 0; }
       else if (c.state === 'enter') { c.state = 'parked'; c.parkedAt = t; }
       else if (c.state === 'leave') { removeCar(c); continue; }
+      else if (c.state === 'lot') { parkLotCar(c); removeCar(c); continue; }
     }
     if (c.state === 'parked' && t - c.parkedAt > 5) { removeCar(c); continue; }
     const m = matrixOf(x, 0, z, ry);
@@ -1246,6 +1275,34 @@ function stepTraffic(dt, t) {
   });
 }
 function carAt(instanceId) { return cars.find(c => c.slot === instanceId); }
+
+function lotCar(zone, spotId) {
+  const s = spotIds.find(x => x.id === spotId);
+  if (!s || incoming.has(spotId)) return;
+  const k = zone === 'P1' ? -1 : 1;
+  const path = [[-30, 1.3], [35.5, 1.3], [39.4, k * 4.8], [39.4, k * 16], [44.5, k * 16], [s.x, k * 16], [s.x, s.z]];
+  const car = addCar({ kind: 'lot', state: 'lot', zone, spot: spotId, maxSpeed: 8, path });
+  if (!car) return;
+  car.tag = carTag(`→ ${spotId}`);
+  incoming.add(spotId);
+  lotBooms[zone].until = performance.now() + 4000;
+  setParking(lastSpots);
+}
+function parkLotCar(c) {
+  incoming.delete(c.spot);
+  arrived.set(c.spot, performance.now());
+  setParking(lastSpots);
+  sfx.play('lock');
+}
+function stepLotBooms(dt) {
+  const t = performance.now();
+  for (const [zone, b] of Object.entries(lotBooms)) {
+    // stays up while a car for this lot is still before (or under) the barrier
+    const want = t < b.until || cars.some(c => c.state === 'lot' && c.zone === zone && c.x < 44.5 && c.x > 30);
+    b.open += ((want ? 1 : 0) - b.open) * Math.min(1, dt * 5);
+    b.pivot.rotation.x = -b.dir * b.open * 1.35;
+  }
+}
 
 // ================================================================ vegetation
 const blockedRects = [
@@ -1428,12 +1485,13 @@ function describe(h) {
   if (!h) return null;
   if (h.kind === 'spot') {
     const s = spotIds[h.index];
-    return `Spot ${s.id} · ${lotCars.body.instanceMatrix.array[h.index * 16] !== 0 ? 'occupied' : 'free'}`;
+    return `Spot ${s.id} · ${{ free: 'free', occupied: 'occupied', reserved: 'reserved', mine: 'your reservation' }[spotState[h.index]]}`;
   }
   if (h.kind === 'facility') return h.id === 'clubhouse' ? 'Clubhouse & gym · tap for memberships' : `${h.name} · tap to book`;
   if (h.kind === 'car') {
     const c = h.car;
     if (c.q) return `${queueLabel(c.q)} · ${c.state === 'wait' || c.state === 'arrive' ? 'waiting at the gate' : c.state === 'enter' ? 'driving in' : c.state === 'leave' ? 'turned away' : 'parked'}`;
+    if (c.kind === 'lot') return `Reserved parking · heading to ${c.spot}`;
     return c.kind === 'exit' ? 'Resident leaving the compound' : c.kind === 'highway' ? 'Highway traffic' : 'Resident car';
   }
   if (h.code === highlight) return `Your home · ${h.code} — tap to open`;
@@ -1541,6 +1599,14 @@ addEventListener('message', e => {
   if (msg.type === 'gate_live') { (msg.events || []).forEach(onGateEvent); syncQueue(msg.queue || []); }
   if (msg.type === 'reset_view') { const v = homeView(); flyTo(v.pos, v.target, 900, () => (controls.autoRotate = true)); }
   if (msg.type === 'night') setNight(!!msg.value);
+  if (msg.type === 'focus') {
+    const spot = { gate: [GX - 6, 2], clubhouse: [60, -28], P1: [47, -16], P2: [47, 16] }[msg.target];
+    if (spot) {
+      const target = new THREE.Vector3(spot[0], 0, spot[1]);
+      const k = innerWidth < innerHeight ? 1.5 : 1;
+      flyTo(target.clone().add(new THREE.Vector3(-26, 34, 42).multiplyScalar(msg.target === 'gate' ? k : k * 0.75)), target, 900);
+    }
+  }
   if (msg.type === 'alerts') setAlerts(msg.alerts || []);
 });
 
@@ -1557,6 +1623,7 @@ resize();
 const dummy = new THREE.Object3D();
 startLoop(renderer, (t, dt) => {
   stepTraffic(dt, t);
+  stepLotBooms(dt);
   stepPeople(dt, t);
   const agents = cars.map(c => [c.x, c.z]);
   for (const p of people) if (p.active && !(p.inside > 0)) agents.push([p.x, p.z]);
@@ -1591,7 +1658,9 @@ window.__look = (x, z, dist = 60) => { const t = new THREE.Vector3(x, 0, z); fly
 window.__stats = () => ({ calls: renderer.info.render.calls, triangles: renderer.info.render.triangles,
   apartments: [...units.values()].filter(u => !u.villa).length, villas: villaSpots.length,
   cars: cars.length, people: people.filter(p => p.active).length, queue: queueCars.size,
-  signals: JUNCTIONS.map(j => j.phase), graphNodes: graph.size });
+  signals: JUNCTIONS.map(j => j.phase), graphNodes: graph.size,
+  lot: cars.filter(c => c.kind === 'lot').map(c => `${c.spot}@${c.x.toFixed(0)},${c.z.toFixed(0)}`),
+  lotBooms: Object.values(lotBooms).map(b => +b.open.toFixed(2)), spots: spotState.join('').length && spotState.slice(0, 12) });
 // Test hook: where a unit / facility currently appears on screen (CSS pixels).
 window.__screenOf = (code, dz = 0) => {
   const p = units.has(code) ? units.get(code).pos.clone() : facilityMeshes.find(m => m.userData.facility.id === code).position.clone();

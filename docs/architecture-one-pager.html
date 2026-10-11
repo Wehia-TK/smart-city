@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Smart Compound · Architecture on one page</title>
+<style>
+  @page { size: A4 landscape; margin: 9mm; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: #fff; color: #0f172a; font-family: "Segoe UI", system-ui, -apple-system, Roboto, sans-serif; }
+  body { width: 279mm; }
+  .head { display: flex; align-items: flex-end; justify-content: space-between; border-bottom: 2px solid #0f766e; padding-bottom: 5px; }
+  h1 { margin: 0; font-size: 21px; letter-spacing: -.2px; }
+  h1 span { color: #0f766e; }
+  .sub { font-size: 10.5px; color: #475467; text-align: right; line-height: 1.35; }
+  .main { display: grid; grid-template-columns: 168mm 1fr; gap: 5mm; margin-top: 4mm; }
+  svg { width: 100%; height: auto; display: block; }
+  h2 { font-size: 12px; margin: 0 0 4px; text-transform: uppercase; letter-spacing: .6px; color: #0f766e; }
+  table { width: 100%; border-collapse: collapse; font-size: 9.6px; line-height: 1.3; }
+  th { text-align: left; background: #f2f4f7; color: #344054; padding: 4px 5px; font-size: 9px; text-transform: uppercase; letter-spacing: .4px; }
+  td { padding: 3.5px 5px; border-bottom: 1px solid #e4e7ec; vertical-align: top; }
+  td:first-child { font-weight: 700; white-space: nowrap; color: #344054; }
+  td:nth-child(2) { color: #92400e; }
+  td:nth-child(3) { color: #0f172a; }
+  .bottom { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 4mm; margin-top: 4mm; }
+  .card { border: 1px solid #e4e7ec; border-radius: 8px; padding: 7px 9px; font-size: 9.6px; line-height: 1.38; }
+  .card ul { margin: 0; padding-left: 14px; }
+  .card li { margin-bottom: 1.5px; }
+  .card b { color: #0f172a; }
+  .foot { margin-top: 3mm; font-size: 8.5px; color: #667085; display: flex; justify-content: space-between; }
+</style>
+</head>
+<body>
+<div class="head">
+  <h1>Smart Compound · <span>from today's demo to the production system</span></h1>
+  <div class="sub">IoT residential-compound management · ESP32 + Azure<br>AASTMT Computer Engineering graduation project · October 2026</div>
+</div>
+
+<div class="main">
+<svg viewBox="0 0 640 430" xmlns="http://www.w3.org/2000/svg" font-family="Segoe UI, system-ui, sans-serif">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#475467"/>
+    </marker>
+    <style>
+      .zone { fill: #f8fafc; stroke: #d0d5dd; stroke-width: 1; }
+      .zt { font-size: 11px; font-weight: 800; fill: #344054; letter-spacing: .5px; }
+      .box { fill: #fff; stroke: #98a2b3; stroke-width: 1; }
+      .az { fill: #eff6ff; stroke: #2563eb; }
+      .cl { fill: #f0fdfa; stroke: #0f766e; }
+      .t { font-size: 10.5px; font-weight: 700; fill: #0f172a; }
+      .s { font-size: 8.4px; fill: #475467; }
+      .ln { stroke: #475467; stroke-width: 1.3; fill: none; }
+      .dash { stroke-dasharray: 4 3; }
+      .lbl { font-size: 8.2px; fill: #344054; font-weight: 600; }
+      .tag { font-size: 6.6px; font-weight: 800; fill: #fff; letter-spacing: .4px; }
+    </style>
+  </defs>
+
+  <!-- zones -->
+  <rect class="zone" x="4" y="22" width="176" height="372" rx="10"/>
+  <text class="zt" x="14" y="16">COMPOUND · ESP32 NODES</text>
+  <rect class="zone" x="194" y="22" width="270" height="372" rx="10" style="fill:#f5f8ff"/>
+  <text class="zt" x="204" y="16">AZURE CLOUD</text>
+  <rect class="zone" x="476" y="22" width="160" height="372" rx="10" style="fill:#f6fffd"/>
+  <text class="zt" x="486" y="16">PEOPLE</text>
+
+  <!-- edge nodes: [y, title, sub] -->
+  <g id="edge">
+    <!-- bus -->
+    <path class="ln" d="M186,49 V303"/>
+    <path class="ln" d="M186,92 H214" marker-end="url(#a)" marker-start="url(#a)"/>
+  </g>
+  <g>
+    <rect class="box" x="14" y="32" width="152" height="34" rx="6"/><text class="t" x="22" y="46">gate-01</text><text class="s" x="22" y="58">Barrier servo · IR beam · guard button</text><path class="ln" d="M166,49 H186"/>
+    <rect class="box" x="14" y="74" width="152" height="34" rx="6"/><text class="t" x="22" y="88">parking-01 / 02</text><text class="s" x="22" y="100">HC-SR04 per spot · lot barriers</text><path class="ln" d="M166,91 H186"/>
+    <rect class="box" x="14" y="116" width="152" height="34" rx="6"/><text class="t" x="22" y="130">env-01 / 02</text><text class="s" x="22" y="142">DHT22 · MQ-135 gas (ADC1) · buzzer</text><path class="ln" d="M166,133 H186"/>
+    <rect class="box" x="14" y="158" width="152" height="34" rx="6"/><text class="t" x="22" y="172">unit-xxx</text><text class="s" x="22" y="184">4-ch relays (lights, AC) · current sensor</text><path class="ln" d="M166,175 H186"/>
+    <rect class="box" x="14" y="200" width="152" height="34" rx="6"/><text class="t" x="22" y="214">lights-01</text><text class="s" x="22" y="226">Street lights · LDR (ADC1) · schedule</text><path class="ln" d="M166,217 H186"/>
+    <rect class="box" x="14" y="242" width="152" height="34" rx="6"/><text class="t" x="22" y="256">traffic-01</text><text class="s" x="22" y="268">Interlocked signal state machine</text><path class="ln" d="M166,259 H186"/>
+    <rect class="box" x="14" y="284" width="152" height="34" rx="6"/><text class="t" x="22" y="298">irrigation-01</text><text class="s" x="22" y="310">Valve relays · schedule in flash</text><path class="ln" d="M166,301 H186"/>
+    <rect class="box" x="14" y="336" width="152" height="40" rx="6"/><text class="t" x="22" y="350">Gate camera</text><text class="s" x="22" y="362">Webcam / ESP32-CAM · QR + plate</text><text class="s" x="22" y="372">snapshots</text>
+    <!-- tags -->
+    <g>
+      <rect x="114" y="35" width="49" height="10" rx="3" fill="#d97706"/><text class="tag" x="117.5" y="42.5">SIMULATED</text>
+      <rect x="114" y="77" width="49" height="10" rx="3" fill="#d97706"/><text class="tag" x="117.5" y="84.5">SIMULATED</text>
+      <rect x="114" y="119" width="49" height="10" rx="3" fill="#d97706"/><text class="tag" x="117.5" y="126.5">SIMULATED</text>
+      <rect x="114" y="161" width="49" height="10" rx="3" fill="#d97706"/><text class="tag" x="117.5" y="168.5">SIMULATED</text>
+      <rect x="114" y="203" width="49" height="10" rx="3" fill="#d97706"/><text class="tag" x="117.5" y="210.5">SIMULATED</text>
+      <rect x="114" y="245" width="49" height="10" rx="3" fill="#d97706"/><text class="tag" x="117.5" y="252.5">SIMULATED</text>
+      <rect x="114" y="287" width="49" height="10" rx="3" fill="#d97706"/><text class="tag" x="117.5" y="294.5">SIMULATED</text>
+      <rect x="130" y="339" width="32" height="10" rx="3" fill="#0f766e"/><text class="tag" x="134" y="346.5">BUILT</text>
+    </g>
+  </g>
+  <text class="lbl" x="190" y="84" text-anchor="start" transform="rotate(0)">MQTT</text>
+  <text class="lbl" x="190" y="106">TLS</text>
+
+  <!-- Azure -->
+  <rect class="box az" x="214" y="56" width="236" height="64" rx="8"/>
+  <text class="t" x="224" y="73">Azure IoT Hub</text>
+  <text class="s" x="224" y="86">MQTT broker · TLS · one SAS key per device</text>
+  <text class="s" x="224" y="98">Device twins: schedules, thresholds, config</text>
+  <text class="s" x="224" y="110">Direct methods: openGate, setRelay, runNow</text>
+  <rect x="398" y="60" width="46" height="10" rx="3" fill="#98a2b3"/><text class="tag" x="403" y="67.5">PLANNED</text>
+
+  <path class="ln" d="M300,120 V160" marker-end="url(#a)"/>
+  <path class="ln" d="M364,160 V120" marker-end="url(#a)"/>
+  <text class="lbl" x="232" y="144">telemetry ↓</text>
+  <text class="lbl" x="370" y="144">commands, twins ↑</text>
+
+  <rect class="box az" x="214" y="162" width="236" height="66" rx="8"/>
+  <text class="t" x="224" y="179">Flask API · App Service B1</text>
+  <text class="s" x="224" y="192">REST + JWT roles (resident / security / admin)</text>
+  <text class="s" x="224" y="204">Passes, signed QR, gate &amp; lot decisions, billing,</text>
+  <text class="s" x="224" y="216">maintenance, alerts · telemetry reader thread</text>
+  <rect x="388" y="166" width="56" height="10" rx="3" fill="#0f766e"/><text class="tag" x="392" y="173.5">BUILT (DEMO)</text>
+
+  <path class="ln" d="M268,228 V262" marker-end="url(#a)"/>
+  <path class="ln" d="M392,228 V262" marker-end="url(#a)"/>
+  <rect class="box az" x="214" y="264" width="112" height="58" rx="8"/>
+  <text class="t" x="222" y="281">PostgreSQL</text><text class="s" x="222" y="293">units, passes, events,</text><text class="s" x="222" y="304">readings, ledger</text>
+  <rect class="box az" x="338" y="264" width="112" height="58" rx="8"/>
+  <text class="t" x="346" y="281">Blob Storage</text><text class="s" x="346" y="293">gate snapshots</text><text class="s" x="346" y="304">(evidence per event)</text>
+  <path class="ln" d="M214,212 H204 V360 H212" marker-end="url(#a)"/>
+  <rect class="box az" x="214" y="332" width="112" height="58" rx="8"/>
+  <text class="t" x="222" y="349">AI Vision Read</text><text class="s" x="222" y="361">plate OCR (Arabic),</text><text class="s" x="222" y="372">F0 free tier</text>
+  <rect class="box az" x="338" y="332" width="112" height="58" rx="8"/>
+  <text class="t" x="346" y="349">Static Web Apps</text><text class="s" x="346" y="361">hosts the web</text><text class="s" x="346" y="372">dashboard (free)</text>
+  <rect x="222" y="308" width="42" height="10" rx="3" fill="#98a2b3"/><text class="tag" x="226" y="315.5">PLANNED</text>
+  <rect x="346" y="308" width="42" height="10" rx="3" fill="#98a2b3"/><text class="tag" x="350" y="315.5">PLANNED</text>
+  <rect x="222" y="376" width="42" height="10" rx="3" fill="#98a2b3"/><text class="tag" x="226" y="383.5">PLANNED</text>
+  <rect x="346" y="376" width="42" height="10" rx="3" fill="#98a2b3"/><text class="tag" x="350" y="383.5">PLANNED</text>
+
+  <!-- camera -> API -->
+  <path class="ln" d="M166,356 H178 V324 H196 V222 H212" marker-end="url(#a)"/>
+  <text class="lbl" x="193" y="300" transform="rotate(-90 193 300)">HTTPS JPEG</text>
+
+  <!-- People -->
+  <rect class="box cl" x="486" y="56" width="140" height="78" rx="8"/>
+  <text class="t" x="494" y="73">Resident app</text>
+  <text class="s" x="494" y="85">Flutter · Android + iPhone PWA</text>
+  <text class="s" x="494" y="97">Passes &amp; QR · deliveries · parking</text>
+  <text class="s" x="494" y="109">courts · bills · repairs · alerts</text>
+  <text class="s" x="494" y="121">3D unit &amp; compound control</text>
+  <rect x="590" y="60" width="32" height="10" rx="3" fill="#0f766e"/><text class="tag" x="594" y="67.5">BUILT</text>
+
+  <rect class="box cl" x="486" y="162" width="140" height="66" rx="8"/>
+  <text class="t" x="494" y="179">Security &amp; admin</text>
+  <text class="s" x="494" y="191">Gate + lot QR scanner · live 3D</text>
+  <text class="s" x="494" y="203">Safety alerts · billing · work</text>
+  <text class="s" x="494" y="215">orders · analytics</text>
+  <rect x="590" y="166" width="32" height="10" rx="3" fill="#0f766e"/><text class="tag" x="594" y="173.5">BUILT</text>
+
+  <rect class="box cl" x="486" y="264" width="140" height="48" rx="8"/>
+  <text class="t" x="494" y="281">Firebase push</text>
+  <text class="s" x="494" y="293">Courier at the gate,</text>
+  <text class="s" x="494" y="304">gas alarm, repair updates</text>
+  <rect x="580" y="267" width="42" height="10" rx="3" fill="#98a2b3"/><text class="tag" x="584" y="274.5">PLANNED</text>
+
+  <path class="ln" d="M450,176 L484,112" marker-end="url(#a)" marker-start="url(#a)"/>
+  <path class="ln" d="M450,196 H484" marker-end="url(#a)" marker-start="url(#a)"/>
+  <text class="lbl" x="452" y="146" transform="rotate(-61 452 146)">REST + JWT</text>
+  <text class="lbl" x="455" y="190">REST</text>
+  <path class="ln" d="M450,220 L484,282" marker-end="url(#a)"/>
+  <text class="lbl" x="466" y="244">push</text>
+  <path class="ln dash" d="M626,288 H632 V96 H628" marker-end="url(#a)"/>
+  <path class="ln dash" d="M450,360 H468 V226 H484" marker-end="url(#a)"/>
+  <text class="lbl" x="452" y="355">hosts</text>
+
+  <!-- legend -->
+  <g transform="translate(486,334)">
+    <text class="zt" x="0" y="0" style="font-size:9px">STATUS TODAY</text>
+    <rect x="0" y="8" width="32" height="10" rx="3" fill="#0f766e"/><text class="tag" x="4" y="15.5">BUILT</text><text class="s" x="55" y="16">works in the demo</text>
+    <rect x="0" y="24" width="49" height="10" rx="3" fill="#d97706"/><text class="tag" x="3.5" y="31.5">SIMULATED</text><text class="s" x="55" y="32">server stands in</text>
+    <rect x="0" y="40" width="42" height="10" rx="3" fill="#98a2b3"/><text class="tag" x="5" y="47.5">PLANNED</text><text class="s" x="55" y="48">next build phases</text>
+  </g>
+</svg>
+
+<div>
+  <h2>Demo today → production</h2>
+  <table>
+    <tr><th></th><th>In the demo</th><th>In production</th></tr>
+    <tr><td>Sensors &amp; actuators</td><td>Server simulates parking, environment and the energy meter</td><td>ESP32 nodes send telemetry to IoT Hub over MQTT/TLS</td></tr>
+    <tr><td>Commands</td><td>Gate, lot barriers and unit devices change state on the server and in 3D</td><td>Direct methods <i>openGate</i>, <i>setRelay</i>; nodes reply OK or 503 if offline</td></tr>
+    <tr><td>Backend</td><td>Flask demo server (laptop or Vercel)</td><td>Same Flask app on App Service B1 + IoT Hub SDKs</td></tr>
+    <tr><td>Storage</td><td>JSON file / Upstash Redis</td><td>Azure PostgreSQL (flexible, B1ms)</td></tr>
+    <tr><td>Gate &amp; lots</td><td>HMAC-signed, expiring QR codes read by the laptop webcam</td><td>Same QR + plate OCR from the camera agent</td></tr>
+    <tr><td>Auth</td><td>Signed tokens, three roles, unit-scoped data</td><td>JWT + RBAC, bcrypt passwords</td></tr>
+    <tr><td>Notifications</td><td>App polls every 2–3 s</td><td>Firebase push to phones</td></tr>
+    <tr><td>Payments</td><td>Unit ledger, demo "Pay now" (no card)</td><td>Paymob / Fawry gateway (out of scope)</td></tr>
+    <tr><td>Clients</td><td>Flutter web + PWA, Three.js 3D views</td><td>Same codebase: Android APK + Static Web Apps</td></tr>
+  </table>
+
+  <h2 style="margin-top:8px">Message budget (IoT Hub F1: 8,000/day)</h2>
+  <table>
+    <tr><td>Environment (2 nodes, 5 min + on change)</td><td style="color:#0f172a">~800</td></tr>
+    <tr><td>Parking spot changes</td><td style="color:#0f172a">~300</td></tr>
+    <tr><td>Gate, lights, traffic, irrigation, units</td><td style="color:#0f172a">~600</td></tr>
+    <tr><td>Total (heartbeats ride on twins, free)</td><td style="color:#0f766e;font-weight:800">~1,700 / day</td></tr>
+  </table>
+</div>
+</div>
+
+<div class="bottom">
+  <div class="card">
+    <h2>Safety logic lives on the node</h2>
+    <ul>
+      <li><b>Traffic:</b> fixed state machine, no state with two greens; bad config → flashing yellow.</li>
+      <li><b>Gate:</b> auto-closes, never while the IR beam is blocked; guard button works offline.</li>
+      <li><b>Gas:</b> local buzzer fires before any cloud message.</li>
+      <li><b>Irrigation:</b> hard max-run timer; schedules kept in flash.</li>
+      <li><b>Analog:</b> ADC1 pins only (ADC2 fails with WiFi on).</li>
+    </ul>
+  </div>
+  <div class="card">
+    <h2>What the demo shows</h2>
+    <ul>
+      <li><b>Access:</b> visitor / Uber / Careem / courier passes, invite limit, a QR per household member.</li>
+      <li><b>Gated parking:</b> lot barrier opens only for a reservation inside that lot.</li>
+      <li><b>Living:</b> 3D unit control, energy meter, courts &amp; club memberships.</li>
+      <li><b>Operations:</b> maintenance work orders, one bill per unit, notices, emergency alarm, analytics.</li>
+      <li><b>Live 3D compound:</b> real gate queue, adaptive traffic lights and street lighting.</li>
+    </ul>
+  </div>
+  <div class="card">
+    <h2>Next</h2>
+    <ul>
+      <li>ESP32 firmware in <b>Wokwi</b> talking to a real IoT Hub (env + gate first).</li>
+      <li>One physical node on the bench, then one hardware station per subsystem.</li>
+      <li>Swap the simulator for the IoT Hub telemetry reader; the app stays unchanged.</li>
+      <li>Plate OCR proof of concept with measured accuracy on ~50 Egyptian plates.</li>
+    </ul>
+  </div>
+</div>
+<div class="foot"><span>Why no local Mosquitto broker: IoT Hub already is the MQTT broker, so each ESP32 connects straight to it with per-device TLS keys. That's one less system to run.</span><span>docs/system-design.md · v0.2</span></div>
+</body>
+</html>
