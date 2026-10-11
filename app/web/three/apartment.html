@@ -1,0 +1,425 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Apartment 3D</title>
+<style>
+  html, body { touch-action: none; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0b1220; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; -webkit-user-select: none; user-select: none; }
+  canvas { display: block; touch-action: none; }
+  #tip { position: fixed; pointer-events: none; padding: 6px 10px; border-radius: 8px; background: rgba(15,23,42,.92);
+         color: #e2e8f0; font-size: 12px; display: none; white-space: nowrap; border: 1px solid rgba(148,163,184,.25); z-index: 2; }
+  #hint { position: fixed; left: 10px; bottom: 8px; color: rgba(226,232,240,.75); font-size: 11px; z-index: 2;
+          background: rgba(15,23,42,.55); padding: 3px 8px; border-radius: 999px; }
+</style>
+</head>
+<body>
+<div id="tip"></div>
+<div id="hint">Tap lights, door, window, TV, curtains or AC · drag to rotate</div>
+<script src="../sfx.js"></script>
+<script type="module">
+import * as THREE from '../vendor/three.module.min.js';
+import { OrbitControls } from '../vendor/OrbitControls.js';
+import { Batcher, IS_MOBILE, canvasTexture, createRenderer, glowDecal, matrixOf, onTap, pointerNdc, send, startLoop } from './kit.js';
+
+// ================================================================ scene
+const renderer = createRenderer();
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0b1220);
+scene.fog = new THREE.Fog(0x0b1220, 34, 70);
+const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 200);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(-0.6, 0, 0.2);
+controls.enableDamping = true;
+controls.maxPolarAngle = Math.PI * 0.42;
+controls.minDistance = 9;
+controls.maxDistance = 34;
+controls.enablePan = false;
+
+scene.add(new THREE.HemisphereLight(0xa9bddb, 0x2b3445, 0.75));
+const moon = new THREE.DirectionalLight(0xb7c8ff, 0.55);
+moon.position.set(-10, 18, 8);
+moon.castShadow = true;
+moon.shadow.mapSize.set(IS_MOBILE ? 1024 : 2048, IS_MOBILE ? 1024 : 2048);
+Object.assign(moon.shadow.camera, { left: -14, right: 14, top: 12, bottom: -12, near: 1, far: 50 });
+moon.shadow.bias = -0.0004;
+scene.add(moon);
+
+const B = new Batcher(scene);
+const box = (...a) => B.box(...a);
+const cyl = (...a) => B.cyl(...a);
+const W = 16, D = 11, H = 1.5, T = 0.15;     // cutaway wall height so the interior is visible
+const X0 = -W / 2, X1 = W / 2, Z0 = -D / 2, Z1 = D / 2;
+
+// ================================================================ floors (textured)
+function shade(hex, f) {
+  const c = new THREE.Color(hex).multiplyScalar(f);
+  return `rgb(${Math.round(c.r * 255)},${Math.round(c.g * 255)},${Math.round(c.b * 255)})`;
+}
+const wood = (base, line) => canvasTexture(256, 256, (g, w) => {
+  for (let i = 0; i < 8; i++) {
+    g.fillStyle = shade(base, 0.92 + ((i * 37) % 11) / 100); g.fillRect(0, i * 32, w, 32);
+    g.fillStyle = line; g.fillRect(0, i * 32, w, 2);
+    g.fillRect((i * 97) % w, i * 32, 2, 32);
+    for (let k = 0; k < 30; k++) { g.fillStyle = 'rgba(80,50,20,.06)'; g.fillRect(Math.random() * w, i * 32 + Math.random() * 30, 30 + Math.random() * 40, 1); }
+  }
+}, { repeat: [2, 2] });
+const tiles = (base, grout, n) => canvasTexture(256, 256, (g, w, h) => {
+  g.fillStyle = grout; g.fillRect(0, 0, w, h);
+  const s = w / n;
+  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) { g.fillStyle = shade(base, 0.96 + Math.random() * 0.08); g.fillRect(i * s + 1.5, j * s + 1.5, s - 3, s - 3); }
+}, { repeat: [3, 3] });
+function floor(x1, x2, z1, z2, tex) {
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(x2 - x1, z2 - z1), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.75 }));
+  m.rotation.x = -Math.PI / 2;
+  m.position.set((x1 + x2) / 2, 0.012, (z1 + z2) / 2);
+  m.receiveShadow = true;
+  scene.add(m);
+}
+box(W + 3.6, 0.25, D + 0.6, 0x1e293b, -1.2, -0.125, 0, { cast: false });         // slab incl. balcony
+floor(X0, 1.5, Z0, 2, wood('#c89a6a', 'rgba(90,60,30,.35)'));                  // living / dining
+floor(-8, -2.5, 2, Z1, tiles('#d6d3d1', '#a8a29e', 4));                        // entry hall
+floor(1.5, X1, Z0, -1, tiles('#e7e5e4', '#b5b0aa', 6));                        // kitchen
+floor(1.5, X1, -1, Z1, wood('#b98a5e', 'rgba(70,45,20,.35)'));                 // bedroom
+floor(-2.5, 1.5, 2, Z1, tiles('#9fb3c8', '#6b7f95', 8));                       // bathroom
+floor(-10.4, X0, Z0, 0.2, wood('#8d6e4f', 'rgba(40,25,10,.45)'));              // balcony deck
+
+// ================================================================ walls
+const wallC = 0xece8e1, wallTop = 0xd6d0c4;
+function wall(x1, z1, x2, z2, h = H) {
+  const len = Math.hypot(x2 - x1, z2 - z1), horiz = Math.abs(z2 - z1) < 1e-6;
+  const w = horiz ? len : T, d = horiz ? T : len;
+  box(w, h, d, wallC, (x1 + x2) / 2, h / 2, (z1 + z2) / 2);
+  box(w + 0.02, 0.04, d + 0.02, wallTop, (x1 + x2) / 2, h + 0.02, (z1 + z2) / 2, { cast: false });
+  box(horiz ? len : T + 0.04, 0.1, horiz ? T + 0.04 : len, 0xbfb6a6, (x1 + x2) / 2, 0.05, (z1 + z2) / 2, { cast: false }); // skirting
+}
+wall(X0, Z0, X1, Z0);                       // back
+wall(X1, Z0, X1, Z1);                       // right
+wall(X0, Z1, -6, Z1); wall(-4.4, Z1, 5.1, Z1); wall(7.5, Z1, X1, Z1);   // front: door gap + bedroom window gap
+box(2.4, 0.5, T, wallC, 6.3, 0.25, Z1);     // under bedroom window
+wall(X0, Z0, X0, -4.6); wall(X0, -1.0, X0, Z1);                        // left: balcony slider gap
+wall(1.5, Z0, 1.5, -3.5);                   // kitchen | dining (open kitchen)
+wall(1.5, -1, X1, -1);                      // kitchen | bedroom
+wall(1.5, -1, 1.5, 0.2); wall(1.5, 1.3, 1.5, Z1);                      // bedroom west wall + door gap
+wall(-2.5, 2, 1.5, 2);                      // bathroom north wall
+wall(-2.5, 3.2, -2.5, Z1); wall(-2.5, 2, -2.5, 2.3);                   // bathroom west wall + door gap
+// balcony glass railing
+const glass = { transparent: true, opacity: 0.32, roughness: 0.05, metalness: 0.2, cast: false };
+box(0.06, 0.9, 5.7, 0x9ec5ff, -10.4, 0.45, -2.65, glass);
+box(2.4, 0.9, 0.06, 0x9ec5ff, -9.2, 0.45, Z0, glass);
+box(2.4, 0.9, 0.06, 0x9ec5ff, -9.2, 0.45, 0.2, glass);
+box(0.08, 0.06, 5.8, 0x94a3b8, -10.4, 0.92, -2.65);
+
+// ================================================================ furniture (static, batched)
+// living: L-sofa, cushions, coffee table, rug, bookshelf, plants, floor lamp
+box(4.2, 0.45, 1.0, 0x3f4a5c, -5.2, 0.32, -4.75);
+box(4.2, 0.5, 0.25, 0x36404f, -5.2, 0.75, -5.18);
+box(1.0, 0.45, 2.0, 0x3f4a5c, -7.4, 0.32, -3.8);
+box(0.25, 0.5, 2.0, 0x36404f, -7.78, 0.75, -3.8);
+for (const [x, c] of [[-6.4, 0xf59e0b], [-5.4, 0xe2e8f0], [-4.2, 0x14b8a6]]) box(0.7, 0.45, 0.18, c, x, 0.75, -4.95);
+box(4.6, 0.02, 3.0, 0x8b8f99, -5.2, 0.03, -2.6, { cast: false, roughness: 1 });       // rug
+box(4.3, 0.02, 2.7, 0xa3a8b2, -5.2, 0.035, -2.6, { cast: false, roughness: 1 });
+box(1.6, 0.06, 0.8, 0x9ec5ff, -5.2, 0.42, -2.9, glass);                                // glass coffee table
+for (const sx of [-0.7, 0.7]) for (const sz of [-0.3, 0.3]) box(0.06, 0.4, 0.06, 0x1f2937, -5.2 + sx, 0.2, -2.9 + sz);
+box(0.3, 0.12, 0.2, 0xf43f5e, -5.5, 0.51, -2.9); box(0.2, 0.18, 0.2, 0xfacc15, -4.9, 0.54, -2.8);
+box(0.35, 1.45, 2.6, 0x6b4f3a, -7.75, 0.73, 0.5);                                       // bookshelf
+for (let r = 0; r < 4; r++) {
+  box(0.36, 0.04, 2.6, 0x4b3a2c, -7.74, 0.15 + r * 0.36, 0.5, { cast: false });
+  for (let i = 0; i < 9; i++) box(0.22, 0.22 + ((i * 7 + r) % 4) * 0.02, 0.12, [0xef4444, 0x3b82f6, 0x10b981, 0xf59e0b, 0x8b5cf6, 0xe2e8f0][(i + r) % 6], -7.68, 0.29 + r * 0.36, -0.55 + i * 0.25, { cast: false });
+}
+function plant(x, z, s = 1) {
+  cyl(0.22 * s, 0.17 * s, 0.4 * s, 0xd6d3d1, x, 0.2 * s, z);
+  B.add(new THREE.IcosahedronGeometry(0.42 * s, 0), 0x3f8f4a, matrixOf(x, 0.75 * s, z, 0, 1, 1.25, 1), { flat: true });
+  B.add(new THREE.IcosahedronGeometry(0.3 * s, 0), 0x5aa652, matrixOf(x + 0.15 * s, 1.05 * s, z - 0.05, 0.7, 1, 1.3, 1), { flat: true });
+}
+plant(-7.4, -1.6); plant(-2.9, -5.0, 0.9); plant(-9.9, -5.0, 1.1); plant(-7.4, 4.9, 0.8); plant(7.4, 4.9, 0.8);
+cyl(0.02, 0.02, 1.5, 0x1f2937, -2.9, 0.75, -3.7);                                      // floor lamp
+cyl(0.18, 0.25, 0.3, 0xfef3c7, -2.9, 1.5, -3.7, { emissive: 0xfbbf24, emissiveIntensity: 0.3 });
+// dining
+box(2.2, 0.06, 1.0, 0xd8c3a5, -0.6, 0.75, -2.6);
+for (const sx of [-0.95, 0.95]) for (const sz of [-0.4, 0.4]) box(0.06, 0.72, 0.06, 0x3f3f46, -0.6 + sx, 0.36, -2.6 + sz);
+for (const [x, z] of [[-1.2, -3.35], [0, -3.35], [-1.2, -1.85], [0, -1.85]]) {
+  box(0.45, 0.06, 0.45, 0x1f2937, x, 0.46, z);
+  box(0.45, 0.45, 0.06, 0x1f2937, x, 0.7, z + (z < -2.6 ? -0.2 : 0.2));
+}
+// TV console (screen is interactive)
+box(2.6, 0.45, 0.45, 0x2b2f36, -5.2, 0.23, 1.55);
+box(2.4, 0.02, 0.4, 0x6b7280, -5.2, 0.46, 1.55, { cast: false });
+// kitchen: base + upper cabinets, worktop, hob, sink, island, stools
+box(6.2, 0.85, 0.65, 0xf5f5f4, 4.75, 0.43, -5.1);
+box(6.3, 0.05, 0.7, 0x44403c, 4.75, 0.88, -5.1);
+box(6.2, 0.38, 0.38, 0xe7e5e4, 4.75, 1.27, -5.24);
+for (let i = 0; i < 8; i++) box(0.02, 0.6, 0.02, 0x9ca3af, 1.95 + i * 0.78, 0.55, -4.76, { cast: false });  // handles
+box(0.8, 0.02, 0.55, 0x0f172a, 3.0, 0.91, -5.08);
+for (const [dx, dz] of [[-0.18, -0.12], [0.18, -0.12], [-0.18, 0.12], [0.18, 0.12]]) cyl(0.09, 0.09, 0.012, 0x7f1d1d, 3.0 + dx, 0.925, -5.08 + dz, { seg: 16, cast: false });
+box(0.7, 0.04, 0.45, 0xcbd5e1, 5.6, 0.89, -5.08, { metalness: 0.7, roughness: 0.25 });
+cyl(0.025, 0.025, 0.35, 0xcbd5e1, 5.6, 1.06, -5.3, { metalness: 0.8, roughness: 0.2 });
+box(0.85, 1.95, 0.75, 0xd4d4d8, 7.5, 0.98, -2.0, { metalness: 0.5, roughness: 0.3 });     // fridge
+box(0.02, 0.8, 0.04, 0x71717a, 7.1, 1.2, -1.75, { cast: false });
+box(2.4, 0.85, 0.95, 0xf5f5f4, 4.3, 0.43, -2.7);                                        // island
+box(2.5, 0.05, 1.05, 0x44403c, 4.3, 0.88, -2.7);
+for (const x of [3.5, 4.3, 5.1]) { cyl(0.18, 0.18, 0.05, 0x1f2937, x, 0.7, -1.7, { seg: 14 }); cyl(0.03, 0.03, 0.68, 0x6b7280, x, 0.34, -1.7, { seg: 6 }); }
+plant(2.0, -1.5, 0.6);
+// bedroom: bed, duvet, pillows, nightstands + lamps, wardrobe, desk + monitor + chair, rug
+box(2.3, 0.35, 2.0, 0x6b4f3a, 6.65, 0.18, 2.3);
+box(2.2, 0.22, 1.95, 0xf1f5f9, 6.6, 0.46, 2.3);
+box(1.5, 0.08, 2.0, 0x14b8a6, 6.2, 0.6, 2.3);
+for (const z of [1.8, 2.8]) box(0.4, 0.16, 0.75, 0xffffff, 7.45, 0.64, z);
+box(0.15, 1.0, 2.2, 0x475569, 7.85, 0.5, 2.3);
+for (const z of [0.75, 3.85]) {
+  box(0.5, 0.5, 0.5, 0x6b4f3a, 7.55, 0.25, z);
+  cyl(0.12, 0.16, 0.25, 0xfef3c7, 7.55, 0.65, z, { emissive: 0xfbbf24, emissiveIntensity: 0.4 });
+}
+box(3.0, 0.02, 2.2, 0xb7a99a, 5.0, 0.03, 2.4, { cast: false, roughness: 1 });
+box(2.2, 1.45, 0.6, 0xe7e5e4, 3.0, 0.73, 5.15);                                          // wardrobe
+box(0.02, 1.3, 0.02, 0x9ca3af, 3.0, 0.75, 4.84, { cast: false });
+box(1.6, 0.05, 0.6, 0xd8c3a5, 3.0, 0.75, -0.6);                                         // desk
+for (const sx of [-0.75, 0.75]) box(0.05, 0.73, 0.55, 0x3f3f46, 3.0 + sx, 0.36, -0.6);
+box(0.9, 0.5, 0.04, 0x0f172a, 3.0, 1.1, -0.8);
+box(0.12, 0.25, 0.08, 0x3f3f46, 3.0, 0.85, -0.78);
+box(0.5, 0.06, 0.5, 0x1f2937, 3.0, 0.48, 0.05); box(0.5, 0.5, 0.06, 0x1f2937, 3.0, 0.75, 0.3);
+// bathroom: shower with glass, toilet, vanity + mirror, towel
+box(1.2, 0.08, 1.1, 0xf8fafc, 0.85, 0.04, 2.65, { cast: false });
+box(0.04, 1.4, 1.1, 0x9ec5ff, 0.25, 0.72, 2.65, glass);
+box(1.2, 1.4, 0.04, 0x9ec5ff, 0.85, 0.72, 3.2, glass);
+cyl(0.12, 0.12, 0.03, 0xcbd5e1, 1.1, 1.35, 2.4, { seg: 14, metalness: 0.8, roughness: 0.2 });
+box(0.45, 0.4, 0.6, 0xffffff, -1.85, 0.2, 5.0);                                           // toilet
+box(0.45, 0.45, 0.2, 0xffffff, -1.85, 0.45, 5.3);
+box(1.2, 0.6, 0.5, 0x6b4f3a, -0.4, 0.5, 5.2);                                             // vanity
+box(0.5, 0.06, 0.35, 0xffffff, -0.4, 0.82, 5.15);
+box(0.9, 0.6, 0.03, 0xcbd5e1, -0.4, 1.15, 5.41, { metalness: 0.9, roughness: 0.05, cast: false });
+box(0.5, 0.6, 0.05, 0x14b8a6, 1.3, 0.85, 5.4, { cast: false });                            // towel
+// entry hall: shoe cabinet, console + plant, coat hooks
+box(1.6, 0.8, 0.4, 0xe7e5e4, -7.6, 0.4, 3.6, { ry: Math.PI / 2 });
+box(1.2, 0.05, 0.4, 0x6b4f3a, -3.2, 0.8, 5.1);
+for (const sx of [-0.55, 0.55]) box(0.05, 0.8, 0.35, 0x3f3f46, -3.2 + sx, 0.4, 5.1);
+plant(-3.4, 5.1, 0.55);
+for (let i = 0; i < 3; i++) cyl(0.03, 0.03, 0.2, 0x9ca3af, -7.85, 1.25, 2.6 + i * 0.3, { rz: Math.PI / 2, cast: false });
+// balcony furniture
+for (const z of [-4.3, -2.5]) { box(0.6, 0.06, 0.6, 0xe5e7eb, -9.5, 0.42, z); box(0.6, 0.5, 0.06, 0xe5e7eb, -9.5, 0.65, z - 0.3); }
+cyl(0.35, 0.35, 0.04, 0xf8fafc, -9.5, 0.6, -3.4, { seg: 18 });
+cyl(0.04, 0.04, 0.58, 0x94a3b8, -9.5, 0.3, -3.4, { seg: 6 });
+
+B.flush();
+
+// ================================================================ interactive devices
+const devices = [];
+const state = { light_living: false, light_bedroom: false, light_kitchen: false, light_bathroom: false,
+                door_locked: true, window_open: false, ac_on: false, ac_temp: 23, tv_on: false, curtains_open: true };
+const hitMat = new THREE.MeshBasicMaterial({ visible: false });
+function hitBox(w, h, d, x, y, z) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), hitMat);
+  m.position.set(x, y, z);
+  return m;
+}
+
+function lamp(key, label, x, z, radius = 4) {
+  const g = new THREE.Group();
+  g.position.set(x, 2.25, z);
+  const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, 0.8), new THREE.MeshBasicMaterial({ color: 0x64748b }));
+  cord.position.y = 0.4;
+  const shadeM = new THREE.Mesh(new THREE.ConeGeometry(0.42, 0.3, 24, 1, true), new THREE.MeshStandardMaterial({ color: 0xd6b679, side: THREE.DoubleSide, roughness: 0.35, metalness: 0.6 }));
+  const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.16, 16, 12), new THREE.MeshStandardMaterial({ color: 0xfef3c7, emissive: 0xfbbf24, emissiveIntensity: 0 }));
+  bulb.position.y = -0.12;
+  const light = new THREE.PointLight(0xffd59e, 0, 9, 1.4);
+  light.position.y = -0.3;
+  const hit = hitBox(1.3, 1.6, 1.3, 0, -0.3, 0);
+  g.add(cord, shadeM, bulb, light, hit);
+  scene.add(g);
+  const pool = glowDecal(scene, x, 0.02, z, radius);
+  devices.push({ key, label: () => `${label} light · ${state[key] ? 'ON' : 'OFF'}`, meshes: [shadeM, bulb, hit],
+    apply: on => { bulb.material.emissiveIntensity = on ? 2.4 : 0; light.intensity = on ? 9 : 0; pool.material.opacity = on ? 0.33 : 0; } });
+}
+lamp('light_living', 'Living room', -4.6, -2.4, 4.2);
+lamp('light_kitchen', 'Kitchen', 4.6, -3.0, 3.4);
+lamp('light_bedroom', 'Bedroom', 5.0, 2.3, 3.6);
+lamp('light_bathroom', 'Bathroom', -0.5, 3.8, 2.4);
+
+// front door: hinged, opens inward when unlocked; keypad LED shows lock state
+const doorPivot = new THREE.Group();
+doorPivot.position.set(-6, 0, Z1);
+scene.add(doorPivot);
+const door = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.42, 0.07), new THREE.MeshStandardMaterial({ color: 0x7c4a1e, roughness: 0.6 }));
+door.position.set(0.8, 0.71, 0);
+door.castShadow = true;
+const handle = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.04, 0.05), new THREE.MeshStandardMaterial({ color: 0xd4d4d8, metalness: 0.9, roughness: 0.2 }));
+handle.position.set(1.4, 0.75, -0.06);
+doorPivot.add(door, handle);
+const keypad = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.26, 0.04), new THREE.MeshStandardMaterial({ color: 0x0f172a }));
+keypad.position.set(-4.2, 0.95, Z1 - 0.1);
+const lockLed = new THREE.Mesh(new THREE.SphereGeometry(0.05, 12, 8), new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xef4444, emissiveIntensity: 2.5 }));
+lockLed.position.set(-4.2, 1.04, Z1 - 0.13);
+scene.add(keypad, lockLed);
+let doorAngle = 0;
+devices.push({ key: 'door_locked', label: () => `Front door · ${state.door_locked ? 'LOCKED' : 'UNLOCKED'}`,
+  meshes: [door, handle, keypad, lockLed], apply: locked => {
+    const c = locked ? 0xef4444 : 0x22c55e;
+    lockLed.material.color.set(c); lockLed.material.emissive.set(c);
+  } });
+
+// balcony sliding door (the "window")
+const glassMat = new THREE.MeshStandardMaterial({ color: 0x9ec5ff, transparent: true, opacity: 0.35, roughness: 0.05, metalness: 0.2 });
+const frameMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.5, roughness: 0.4 });
+const fixedPane = new THREE.Mesh(new THREE.BoxGeometry(0.05, 1.42, 1.8), glassMat);
+fixedPane.position.set(X0 - 0.03, 0.71, -1.9);
+const slidePane = new THREE.Mesh(new THREE.BoxGeometry(0.05, 1.42, 1.8), glassMat);
+slidePane.position.set(X0 + 0.04, 0.71, -3.7);
+const rail = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.05, 3.7), frameMat);
+rail.position.set(X0, 1.45, -2.8);
+const slideHit = hitBox(0.5, 1.5, 3.6, X0, 0.75, -2.8);
+scene.add(fixedPane, slidePane, rail, slideHit);
+let slideTarget = -3.7;
+devices.push({ key: 'window_open', label: () => `Balcony door · ${state.window_open ? 'OPEN' : 'CLOSED'}`,
+  meshes: [fixedPane, slidePane, rail, slideHit], apply: open => { slideTarget = open ? -1.95 : -3.7; } });
+
+// bedroom AC with airflow
+const ac = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.36, 0.3), new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.5 }));
+ac.position.set(5.6, 1.25, -0.84);
+const acLed = new THREE.Mesh(new THREE.SphereGeometry(0.035, 10, 8), new THREE.MeshStandardMaterial({ color: 0x64748b, emissive: 0x38bdf8, emissiveIntensity: 0 }));
+acLed.position.set(6.2, 1.17, -0.68);
+scene.add(ac, acLed);
+const flow = new THREE.InstancedMesh(new THREE.SphereGeometry(0.045, 6, 4), new THREE.MeshBasicMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0 }), 24);
+const flowSeeds = Array.from({ length: 24 }, () => [Math.random(), 4.9 + Math.random() * 1.4]);
+scene.add(flow);
+devices.push({ key: 'ac_on', label: () => `Bedroom AC · ${state.ac_on ? `ON ${state.ac_temp}°C` : 'OFF'}`, meshes: [ac, acLed],
+  apply: on => { acLed.material.emissiveIntensity = on ? 3 : 0; flow.material.opacity = on ? 0.6 : 0; } });
+
+// TV with a home screen
+const tvTex = canvasTexture(512, 288, (g, w, h) => {
+  const gr = g.createLinearGradient(0, 0, w, h);
+  gr.addColorStop(0, '#0f766e'); gr.addColorStop(1, '#1e3a8a');
+  g.fillStyle = gr; g.fillRect(0, 0, w, h);
+  g.fillStyle = 'rgba(255,255,255,.9)'; g.font = '700 34px system-ui, sans-serif'; g.fillText('Smart Compound', 28, 58);
+  g.font = '400 20px system-ui, sans-serif'; g.fillStyle = 'rgba(255,255,255,.75)'; g.fillText('Welcome home · 27°C · Parking: 9 free', 28, 92);
+  ['Live TV', 'Netflix', 'YouTube', 'Cameras'].forEach((t, i) => {
+    g.fillStyle = ['#ef4444', '#111827', '#dc2626', '#14b8a6'][i];
+    g.beginPath(); g.roundRect(28 + i * 118, 150, 104, 100, 14); g.fill();
+    g.fillStyle = '#fff'; g.font = '600 18px system-ui, sans-serif'; g.fillText(t, 40 + i * 118, 236);
+  });
+});
+const tvFrame = new THREE.Mesh(new THREE.BoxGeometry(2.1, 1.22, 0.07), new THREE.MeshStandardMaterial({ color: 0x0b0f19, roughness: 0.3 }));
+tvFrame.position.set(-5.2, 1.18, 1.62);
+const tvScreen = new THREE.Mesh(new THREE.PlaneGeometry(1.98, 1.1),
+  new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0xffffff, emissiveMap: tvTex, emissiveIntensity: 0, roughness: 0.2 }));
+tvScreen.position.set(-5.2, 1.18, 1.58);
+tvScreen.rotation.y = Math.PI;
+const tvGlow = new THREE.PointLight(0x60a5fa, 0, 5, 1.6);
+tvGlow.position.set(-5.2, 1.1, 0.8);
+scene.add(tvFrame, tvScreen, tvGlow);
+devices.push({ key: 'tv_on', label: () => `Living room TV · ${state.tv_on ? 'ON' : 'OFF'}`, meshes: [tvFrame, tvScreen],
+  apply: on => { tvScreen.material.emissiveIntensity = on ? 1.1 : 0; tvGlow.intensity = on ? 3 : 0; } });
+
+// bedroom window + motorised curtains
+const winGlass = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.95, 0.04), glassMat);
+winGlass.position.set(6.3, 0.98, Z1);
+scene.add(winGlass);
+const curtainMat = new THREE.MeshStandardMaterial({ color: 0xd4c5a9, roughness: 0.95 });
+const curtains = [-1, 1].map(s => {
+  const c = new THREE.Mesh(new THREE.BoxGeometry(1.25, 1.35, 0.06), curtainMat);
+  c.position.set(6.3 + s * 0.62, 0.72, Z1 - 0.12);
+  c.castShadow = true;
+  scene.add(c);
+  return { mesh: c, side: s };
+});
+let curtainOpen = 1;
+devices.push({ key: 'curtains_open', label: () => `Bedroom curtains · ${state.curtains_open ? 'OPEN' : 'CLOSED'}`,
+  meshes: [winGlass, ...curtains.map(c => c.mesh)], apply: () => {} });
+
+// room labels on the floor
+function floorLabel(text, x, z, rot = 0) {
+  const tex = canvasTexture(256, 64, (g) => {
+    g.font = '700 26px system-ui, sans-serif'; g.fillStyle = 'rgba(15,23,42,.5)'; g.textAlign = 'center';
+    g.fillText(text.toUpperCase(), 128, 42);
+  });
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 0.55), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false }));
+  m.rotation.set(-Math.PI / 2, 0, rot);
+  m.position.set(x, 0.05, z);
+  scene.add(m);
+}
+floorLabel('Living', -5.2, -0.6); floorLabel('Dining', -0.6, -0.9); floorLabel('Kitchen', 4.3, -4.1);
+floorLabel('Bedroom', 4.2, 4.3); floorLabel('Bath', -0.9, 4.2); floorLabel('Entry', -5.2, 3.8); floorLabel('Balcony', -9.2, -0.6, Math.PI / 2);
+
+// ================================================================ state sync with Flutter
+function applyState(s) {
+  Object.assign(state, s);
+  for (const d of devices) d.apply(state[d.key]);
+}
+applyState(state);
+addEventListener('message', e => { if (e.data && e.data.type === 'state') applyState(e.data.state); });
+
+// ================================================================ picking
+const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), tip = document.getElementById('tip');
+const meshToDev = new Map();
+for (const d of devices) for (const m of d.meshes) meshToDev.set(m, d);
+const pickables = [...meshToDev.keys()];
+function pick(e) {
+  pointerNdc(renderer.domElement, e, ndc);
+  ray.setFromCamera(ndc, camera);
+  const hit = ray.intersectObjects(pickables, false)[0];
+  return hit ? meshToDev.get(hit.object) : null;
+}
+function showTip(text, e, ms = 0) {
+  if (!text) { tip.style.display = 'none'; return; }
+  tip.textContent = text;
+  tip.style.display = 'block';
+  tip.style.left = Math.min(e.clientX + 12, innerWidth - tip.offsetWidth - 8) + 'px';
+  tip.style.top = Math.max(8, e.clientY - 36) + 'px';
+  if (ms) setTimeout(() => (tip.style.display = 'none'), ms);
+}
+if (!IS_MOBILE) {
+  renderer.domElement.addEventListener('pointermove', e => {
+    const d = pick(e);
+    renderer.domElement.style.cursor = d ? 'pointer' : 'grab';
+    showTip(d && d.label(), e);
+  });
+}
+onTap(renderer.domElement, e => {
+  const d = pick(e);
+  if (!d) return;
+  const next = !state[d.key];
+  applyState({ [d.key]: next });                 // optimistic; Flutter confirms with a 'state' message
+  sfx.play(sfx.forDevice(d.key, next));
+  send({ type: 'toggle', key: d.key, value: next });
+  showTip(d.label(), e, 1400);
+});
+
+// ================================================================ loop
+function resize() {
+  renderer.setSize(innerWidth, innerHeight);
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize);
+resize();
+camera.position.set(9, 15, 15).setLength(innerWidth < innerHeight ? 30 : 23);
+
+const dummy = new THREE.Object3D();
+startLoop(renderer, (t, dt) => {
+  const k = Math.min(1, dt * 7);
+  doorAngle += ((state.door_locked ? 0 : 1.3) - doorAngle) * k;
+  doorPivot.rotation.y = doorAngle;
+  slidePane.position.z += (slideTarget - slidePane.position.z) * k;
+  curtainOpen += ((state.curtains_open ? 1 : 0) - curtainOpen) * k;
+  for (const c of curtains) {
+    c.mesh.scale.x = 1 - curtainOpen * 0.72;
+    c.mesh.position.x = 6.3 + c.side * (0.62 + curtainOpen * 0.55);
+  }
+  if (state.ac_on) {
+    for (let i = 0; i < flowSeeds.length; i++) {
+      const [o, x] = flowSeeds[i], p = (t * 0.6 + o) % 1;
+      dummy.position.set(x, 1.1 - p * 0.75, -0.6 + p * 2.2);
+      dummy.scale.setScalar(1 - p * 0.6);
+      dummy.updateMatrix();
+      flow.setMatrixAt(i, dummy.matrix);
+    }
+    flow.instanceMatrix.needsUpdate = true;
+  }
+  controls.update();
+  renderer.render(scene, camera);
+});
+window.__stats = () => ({ calls: renderer.info.render.calls, triangles: renderer.info.render.triangles });
+send({ type: 'ready', scene: 'apartment' });
+</script>
+</body>
+</html>

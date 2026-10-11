@@ -1,0 +1,28 @@
+# Secrets. Never commit these.
+env.txt
+.env
+.env.*
+firebase_options.dart
+secrets.h
+
+# Previous team's (IIC) material: kept locally as reference, not part of this repo.
+# It includes their credentials and personal names.
+/recovered/
+/*.apk
+/*.zip
+/*.docx
+/*.pdf
+/*.drawio
+
+# Demo server state
+backend/demo_server/data.json
+backend/demo_server/data.json.tmp
+__pycache__/
+
+# Flutter
+app/build/
+app/.dart_tool/
+
+# Local tooling
+.claude/
+.vercel/

@@ -1,0 +1,21 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "installCommand": "echo 'Flutter is installed by the build script'",
+  "buildCommand": "bash scripts/vercel-build.sh",
+  "outputDirectory": "app/build/web",
+  "functions": {
+    "api/index.py": {
+      "includeFiles": "backend/demo_server/*.py",
+      "maxDuration": 10
+    }
+  },
+  "rewrites": [
+    { "source": "/api/(.*)", "destination": "/api/index" }
+  ],
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [{ "key": "Permissions-Policy", "value": "camera=(self)" }]
+    }
+  ]
+}

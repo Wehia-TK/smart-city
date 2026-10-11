@@ -1,0 +1,2 @@
+# Shell scripts run on Linux (Vercel build); keep Unix line endings.
+*.sh text eol=lf

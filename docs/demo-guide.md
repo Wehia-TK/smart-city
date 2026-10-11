@@ -1,0 +1,46 @@
+# Professor Demo: Run Guide
+
+## Before the meeting
+1. **Same WiFi:** the laptop and phone must be on the same network. Bring a phone hotspot as a backup, and connect the laptop to it.
+2. Double-click **`start-demo.bat`**. The window prints two addresses:
+   - **Laptop:** `http://localhost:5000`. Use this address for security and admin, because the webcam only works on `localhost`.
+   - **Phone:** `http://<laptop-ip>:5000`. Open this in Chrome on the phone for the resident app.
+3. The first time it runs, **Windows Firewall will ask about Python.** Allow it on *private networks*, or the phone can't connect. On university WiFi (a "public" network), use the hotspot instead.
+4. On the laptop, sign in as **Officer Khaled** (security) and allow camera access. On the phone, sign in as **Omar Hassan** (unit owner). To show the admin view, open a second laptop tab and sign in as **Compound Admin**.
+5. Tap **Reset demo data** on the login screen so you start from a clean state.
+
+> All demo accounts are one-tap buttons on the login screen. Data is kept in `backend/demo_server/data.json`, so it survives a server restart.
+
+## Suggested script (~8 minutes)
+
+| # | Who | Show | What to say |
+|---|---|---|---|
+| 1 | Phone | **Home**: greeting, 3D compound map with the unit highlighted, live parking and environment cards | "Each resident sees their own unit. Parking and environment data come from the IoT nodes. They're simulated for now." |
+| 2 | Phone | **My gate pass** → QR code with a countdown | "Personal codes refresh every 30 seconds, so a screenshot stops working." |
+| 3 | Laptop | Hold the phone up to the webcam → **ACCESS GRANTED · Owner of C-302**, and the barrier lifts on the 3D map | Access control works end to end. |
+| 4 | Phone | **Access → Invite visitor** → name, 1 day → QR | "Each unit can have at most 5 active visitor passes. The admin can change the limit." |
+| 5 | Laptop | Scan the visitor QR → granted. Then revoke it on the phone and scan again → **denied: revoked** | The resident stays in control. |
+| 6 | Phone | **Uber / Careem** → ride pass. Scan it twice → the second scan is **denied: single-use** | Ride passes work for one entry only. |
+| 7 | Phone | Invite visitors until **5 / 5** → the button disables | The invite limit in action. |
+| 8 | Laptop | **Deliveries** → Talabat, unit C-302 → **Notify resident**. Phone pops up the approval → **Let them in** → it shows in the gate log | Replaces the IIC chatbot delivery flow. |
+| 9 | Phone | **Household → Register a person** (driver) → show their QR → scan it → granted. Remove them → scan → **denied** | Registering people to a unit, each with their own QR. |
+| 10 | Phone | **My Home**: tap lights, door, window and AC in the 3D model, and the switches change to match | Unit control. On real hardware these become ESP32 relays. |
+| 11 | Phone | **Home** → tap a padel court on the 3D map → the booking sheet opens → pick a time → book | "Courts are booked straight from the map. Each unit can hold 3 upcoming bookings." |
+| 12 | Phone | **Club** → See membership plans → Family Club → subscribe. The card shows who's covered (family, not staff) | Memberships. Members get 20% off courts. |
+| 13 | Laptop | Security → switch the scanner to **Clubhouse** → scan the resident's personal QR → **WELCOME TO THE CLUB**. Scan a non-member → **NO CLUB ACCESS** | One personal pass works for both the gate and the gym. |
+| 14 | Laptop | **Admin** tab: overview stats, 3D map with live parking, **Facilities** (court schedule, utilisation, membership revenue), gate log, invite limit setting | The management dashboard. |
+| 15 | — | Open `docs/system-design.md` | "Next: ESP32 nodes in Wokwi connected to Azure IoT Hub, then the hardware stations." |
+
+## Be upfront about
+- **Parking and environment data are simulated** by the server. The ESP32/Wokwi nodes come next in the build plan.
+- This server is a **demo backend**. The real one adds PostgreSQL, Azure IoT Hub and JWT roles (see `docs/system-design.md`).
+- **Plate recognition isn't in this demo.** QR is the main entry path, and plates are planned as a proof of concept.
+
+## If something goes wrong
+| Problem | Fix |
+|---|---|
+| Phone can't open the page | Check the firewall prompt (step 3), check both devices are on the same WiFi, or switch to the hotspot |
+| Camera says "unavailable" | Open the laptop view at `http://localhost:5000`, not the IP address, and allow the camera in Chrome |
+| QR won't scan | Turn up the phone's brightness, hold it 20–30 cm from the camera, or use **paste a pass code** under the scanner |
+| Data looks messy | Use **Reset demo data** on the login screen or in Admin → Settings |
+| Changed Flutter code | `cd app` then `flutter build web --release`, then restart `start-demo.bat` |

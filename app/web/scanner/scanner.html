@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Gate scanner</title>
+<style>
+  html, body { touch-action: none; }
+  html, body { margin: 0; height: 100%; background: #0f172a; color: #e2e8f0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; overflow: hidden; }
+  #wrap { position: relative; width: 100%; height: 100%; display: grid; place-items: center; }
+  video { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); }
+  #frame { position: absolute; width: min(60vw, 60vh); aspect-ratio: 1; border-radius: 18px;
+           box-shadow: 0 0 0 9999px rgba(15,23,42,.45); border: 3px solid rgba(255,255,255,.85); transition: border-color .2s; }
+  #frame.hit { border-color: #22c55e; }
+  #msg { position: absolute; bottom: 14px; left: 0; right: 0; text-align: center; font-size: 13px; color: rgba(226,232,240,.85); }
+  #err { padding: 24px; text-align: center; line-height: 1.5; display: none; }
+  select { position: absolute; top: 10px; right: 10px; background: rgba(15,23,42,.8); color: #e2e8f0;
+           border: 1px solid rgba(148,163,184,.4); border-radius: 8px; padding: 4px 6px; font-size: 12px; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <video id="v" playsinline muted></video>
+  <div id="frame"></div>
+  <div id="msg">Hold the QR code inside the frame</div>
+  <select id="cams" hidden></select>
+  <div id="err"></div>
+</div>
+<script src="../vendor/jsQR.js"></script>
+<script>
+const FID = new URLSearchParams(location.search).get('fid') || '';
+const send = m => parent.postMessage({ ...m, fid: FID }, '*');
+const video = document.getElementById('v');
+const frame = document.getElementById('frame');
+const msg = document.getElementById('msg');
+const err = document.getElementById('err');
+const cams = document.getElementById('cams');
+const canvas = document.createElement('canvas');
+const ctx = canvas.getContext('2d', { willReadFrequently: true });
+let stream = null, last = '', lastAt = 0;
+
+async function start(deviceId) {
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: deviceId ? { deviceId: { exact: deviceId } } : { facingMode: 'environment', width: { ideal: 1280 } },
+      audio: false });
+  } catch (e) {
+    video.style.display = frame.style.display = msg.style.display = 'none';
+    err.style.display = 'block';
+    err.innerHTML = 'Camera unavailable: ' + e.name +
+      '<br><small>Allow camera access, and open the app from <b>http://localhost</b> on this laptop (browsers block cameras on plain-HTTP network addresses).</small>';
+    send({ type: 'camera_error', error: e.name });
+    return;
+  }
+  video.srcObject = stream;
+  await video.play();
+  const devices = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput');
+  if (devices.length > 1 && cams.options.length === 0) {
+    devices.forEach((d, i) => cams.add(new Option(d.label || `Camera ${i + 1}`, d.deviceId)));
+    cams.hidden = false;
+  }
+}
+cams.onchange = () => start(cams.value);
+
+function tick() {
+  if (video.readyState >= 2) {
+    // Scan a downscaled frame: fast enough for 10+ fps on a laptop.
+    const scale = Math.min(1, 640 / video.videoWidth);
+    canvas.width = video.videoWidth * scale;
+    canvas.height = video.videoHeight * scale;
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    const code = jsQR(img.data, img.width, img.height, { inversionAttempts: 'dontInvert' });
+    const t = performance.now();
+    if (code && code.data && (code.data !== last || t - lastAt > 4000)) {
+      last = code.data; lastAt = t;
+      frame.classList.add('hit');
+      setTimeout(() => frame.classList.remove('hit'), 600);
+      send({ type: 'scan', token: code.data });
+    }
+  }
+  requestAnimationFrame(tick);
+}
+
+window.addEventListener('message', e => {
+  if (e.data && e.data.type === 'status') msg.textContent = e.data.text;
+});
+start().then(tick);
+</script>
+</body>
+</html>
