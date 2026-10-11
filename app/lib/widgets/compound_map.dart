@@ -43,11 +43,22 @@ class _CompoundMapState extends State<CompoundMap> {
           onMessage: _onMessage,
         ),
       ),
-      // Invisible poller that forwards parking state into the 3D scene.
+      // Invisible pollers that forward parking state and active alerts into the 3D scene.
       Offstage(
         child: Poller(
           path: '/api/parking',
           onData: (d) => _frame.send({'type': 'parking', 'spots': d['spots']}),
+          builder: (_, _) => const SizedBox.shrink(),
+        ),
+      ),
+      Offstage(
+        child: Poller(
+          path: '/api/alerts/active',
+          every: const Duration(seconds: 3),
+          onData: (d) => _frame.send({
+            'type': 'alerts',
+            'alerts': [for (final a in d as List) {'building': a['building'], 'label': a['label']}],
+          }),
           builder: (_, _) => const SizedBox.shrink(),
         ),
       ),

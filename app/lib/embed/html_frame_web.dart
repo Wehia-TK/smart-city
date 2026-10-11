@@ -4,6 +4,8 @@ import 'dart:ui_web' as ui_web;
 import 'package:flutter/material.dart';
 import 'package:web/web.dart' as web;
 
+import 'popup_guard.dart';
+
 /// Lets the parent widget push messages into the embedded page.
 class HtmlFrameController {
   _HtmlFrameState? _state;
@@ -50,7 +52,12 @@ class _HtmlFrameState extends State<HtmlFrame> {
     ui_web.platformViewRegistry.registerViewFactory(_viewType, (int _) => _frame);
     web.window.addEventListener('message', _listener);
     if (!widget.active) _send({'type': 'active', 'value': false});
+    openPopups.addListener(_syncPointer);
+    _syncPointer();
   }
+
+  // While a dialog or sheet is open, let taps reach it instead of this iframe.
+  void _syncPointer() => _frame.style.pointerEvents = openPopups.value > 0 ? 'none' : 'auto';
 
   @override
   void didUpdateWidget(HtmlFrame old) {
@@ -81,6 +88,7 @@ class _HtmlFrameState extends State<HtmlFrame> {
   @override
   void dispose() {
     web.window.removeEventListener('message', _listener);
+    openPopups.removeListener(_syncPointer);
     if (widget.controller?._state == this) widget.controller?._state = null;
     super.dispose();
   }

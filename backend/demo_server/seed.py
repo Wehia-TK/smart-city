@@ -14,7 +14,7 @@ BUILDING_FLOORS = {**{b: 4 for b in "ABCDEFGHIJKL"}, **{b: 8 for b in "MNOPQRSTU
 VILLAS = 14
 UNITS_PER_FLOOR = 2
 DEMO_PASSWORD = "demo123"
-SCHEMA = 3                       # bump when the data shape changes; older data files are re-seeded
+SCHEMA = 4                       # bump when the data shape changes; older data files are re-seeded
 
 # Courts open 08:00-23:00 in one-hour slots. Prices in EGP per hour.
 FACILITIES = [
@@ -39,6 +39,22 @@ PLANS = [
 ]
 
 MAX_UPCOMING_BOOKINGS = 3        # per unit, across all courts
+
+# A typical weekday at the main gate (entries per hour). The analytics chart adds today's
+# real scans on top, so the demo compound's handful of entries doesn't look like an empty gate.
+TRAFFIC_BASELINE = [3, 1, 1, 0, 1, 4, 14, 38, 52, 31, 22, 24, 27, 25, 30, 41, 47, 55, 49, 36, 28, 21, 12, 6]
+
+# Unit power draw in watts, for the simulated energy monitor.
+POWER_W = {"base": 180, "light": 15, "ac_on": 1400, "tv_on": 110}
+
+# Egyptian residential electricity tiers (approximate, EGP per kWh), applied progressively.
+TARIFF = [(50, 0.68), (50, 0.78), (100, 0.95), (150, 1.55), (300, 1.95), (350, 2.10), (10 ** 9, 2.23)]
+
+ALERT_KINDS = {
+    "gas": {"label": "Gas leak", "advice": "Leave the building by the stairs. Don't use lifts, light switches or flames."},
+    "fire": {"label": "Fire", "advice": "Leave the building by the stairs and gather at the central park."},
+    "water": {"label": "Water leak", "advice": "Water to the building is being shut off. Avoid basement and ground-floor storage."},
+}
 MEMBER_COURT_DISCOUNT = 0.2
 
 
@@ -144,6 +160,16 @@ def seed_data():
          "status": "active", "created_at": now - 40 * 86400},
     ]
 
+    announcements = [
+        {"id": "a-seed2", "title": "Padel tournament this Friday",
+         "body": "Doubles tournament from 5 pm on both courts. Sign up at the clubhouse reception. Prizes for the top 3 teams!",
+         "priority": "info", "author": "Compound Admin", "created_at": now - 5 * 3600},
+        {"id": "a-seed1", "title": "Water maintenance Tuesday 10:00-12:00",
+         "body": "Water will be off in Phase 1 (buildings A-L) while the main valve is serviced. Please store water in advance.",
+         "priority": "important", "author": "Compound Admin", "created_at": now - 26 * 3600},
+    ]
+
     return {"schema": SCHEMA, "settings": {"invite_limit": 5}, "units": units, "users": users, "passes": passes,
+            "alerts": [], "announcements": announcements, "notifications": [], "energy": {},
             "gate_events": events, "deliveries": deliveries, "parking": parking, "home": home,
             "bookings": bookings, "memberships": memberships}

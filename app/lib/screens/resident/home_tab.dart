@@ -2,16 +2,18 @@ import 'package:flutter/material.dart';
 
 import '../../api.dart';
 import '../../ui.dart';
+import '../../widgets/community.dart';
 import '../../widgets/compound_map.dart';
 import '../../widgets/live_cards.dart';
 import '../../widgets/qr_dialog.dart';
 
 class HomeTab extends StatelessWidget {
-  const HomeTab({super.key, required this.onNavigate, required this.onOpenFacility, required this.onSignOut, this.active = true});
+  const HomeTab({super.key, required this.onNavigate, required this.onOpenFacility, required this.onSignOut, this.active = true, this.onOpenAlert});
   final void Function(int tab) onNavigate;
   final void Function(String facility) onOpenFacility;
   final VoidCallback onSignOut;
   final bool active;
+  final Future<void> Function(Map alert)? onOpenAlert;
 
   @override
   Widget build(BuildContext context) {
@@ -41,6 +43,7 @@ class HomeTab extends StatelessWidget {
           ]),
           const SizedBox(height: 16),
           const StorageWarning(),
+          AlertBanner(onOpen: onOpenAlert),
 
           // Personal gate pass
           Card(
@@ -98,6 +101,7 @@ class HomeTab extends StatelessWidget {
             SizedBox(width: 12),
             Expanded(child: EnvCard()),
           ]),
+          const AnnouncementsList(),
         ],
       ),
     );

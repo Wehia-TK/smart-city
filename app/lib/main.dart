@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'api.dart';
+import 'embed/popup_guard.dart';
 import 'screens/admin_shell.dart';
 import 'screens/login.dart';
 import 'screens/resident_shell.dart';
@@ -17,6 +18,7 @@ class SmartCompoundApp extends StatelessWidget {
         title: 'Smart Compound',
         debugShowCheckedModeBanner: false,
         theme: buildTheme(),
+        navigatorObservers: [PopupGuard()],
         home: const AppRoot(),
       );
 }

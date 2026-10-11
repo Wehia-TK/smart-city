@@ -6,6 +6,7 @@ import '../api.dart';
 import '../deliveries.dart';
 import '../sfx.dart';
 import '../ui.dart';
+import '../widgets/community.dart';
 import 'resident/access_hub.dart';
 import 'resident/club_tab.dart';
 import 'resident/home_tab.dart';
@@ -31,8 +32,75 @@ class _ResidentShellState extends State<ResidentShell> {
   @override
   void initState() {
     super.initState();
+    _poll();
+    _deliveryTimer = Timer.periodic(const Duration(seconds: 3), (_) => _poll());
+  }
+
+  void _poll() {
     _checkDeliveries();
-    _deliveryTimer = Timer.periodic(const Duration(seconds: 3), (_) => _checkDeliveries());
+    _checkNotifications();
+    _checkAlerts();
+  }
+
+  // ---------------------------------------------------------------- notifications
+  double? _notifSince;     // server clock; the first poll only syncs it, so old items aren't replayed
+
+  Future<void> _checkNotifications() async {
+    try {
+      final q = _notifSince == null ? '' : '?since=$_notifSince';
+      final res = await api.get('/api/notifications$q') as Map;
+      if (!mounted) return;
+      _notifSince = (res['now'] as num).toDouble();
+      for (final n in res['items'] as List) {
+        final announcement = n['kind'] == 'announcement';
+        sfx(announcement ? 'chime' : 'notify');
+        _showNotice(announcement ? Icons.campaign_rounded : Icons.directions_walk_rounded,
+            announcement ? 'Announcement: ${n['title']}' : n['title'] as String, n['body'] as String);
+      }
+    } catch (_) {}
+  }
+
+  void _showNotice(IconData icon, String title, String body) {
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      behavior: SnackBarBehavior.floating,
+      duration: const Duration(seconds: 6),
+      backgroundColor: const Color(0xFF0F172A),
+      content: Row(children: [
+        Icon(icon, color: const Color(0xFF5EEAD4)),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+            Text(title, style: const TextStyle(fontWeight: FontWeight.w700)),
+            if (body.isNotEmpty) Text(body, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white70)),
+          ]),
+        ),
+      ]),
+    ));
+  }
+
+  // ---------------------------------------------------------------- emergency alerts
+  final Set<String> _alarmShown = {};
+  bool _alarmOpen = false;
+
+  Future<void> _checkAlerts() async {
+    if (_alarmOpen) return;
+    try {
+      final alerts = List<Map>.from(await api.get('/api/alerts/active') as List);
+      if (!mounted) return;
+      for (final a in alerts) {
+        // Each alert pops up once; after "Hide for now" the red banner on Home reopens it.
+        if (a['me_safe'] != true && _alarmShown.add(a['id'] as String)) {
+          await _openAlarm(a);
+          break;
+        }
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _openAlarm(Map a) async {
+    _alarmOpen = true;
+    await showEmergency(context, a);
+    _alarmOpen = false;
   }
 
   @override
@@ -115,7 +183,7 @@ class _ResidentShellState extends State<ResidentShell> {
   @override
   Widget build(BuildContext context) {
     final tabs = [
-      HomeTab(onNavigate: _go, onOpenFacility: _openFacility, onSignOut: widget.onSignOut, active: _tab == 0),
+      HomeTab(onNavigate: _go, onOpenFacility: _openFacility, onSignOut: widget.onSignOut, active: _tab == 0, onOpenAlert: _openAlarm),
       AccessHub(pendingDeliveries: _pending, section: _accessSection),
       ClubTab(requests: _clubRequests),
       MyHomeTab(active: _tab == 3),

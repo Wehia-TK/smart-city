@@ -122,7 +122,18 @@
       tone(0.28, 0.8, 1046, { type: 'triangle', gain: 0.2 });
     },
     error: () => tone(0, 0.18, 330, { to: 220, type: 'triangle', gain: 0.14 }),
+    chime: () => {                       // announcement: soft three-note chime
+      tone(0, 0.5, 1046, { type: 'sine', gain: 0.12 });
+      tone(0.14, 0.5, 1318, { type: 'sine', gain: 0.12 });
+      tone(0.28, 0.8, 1568, { type: 'sine', gain: 0.12 });
+    },
+    siren: () => {                       // emergency: two-tone wail (~1.6 s)
+      tone(0, 0.8, 660, { to: 990, type: 'sawtooth', gain: 0.07, attack: 0.05 });
+      tone(0.8, 0.8, 990, { to: 660, type: 'sawtooth', gain: 0.07, attack: 0.02 });
+    },
   };
+  // Safety alarms must be heard even when effects are muted.
+  const ALWAYS = new Set(['siren']);
 
   // Apartment device -> sound, shared by the 3D scene and the app's switches.
   function forDevice(key, value) {
@@ -139,7 +150,7 @@
   }
 
   function play(name) {
-    if (isMuted() || !SOUNDS[name]) return;
+    if ((isMuted() && !ALWAYS.has(name)) || !SOUNDS[name]) return;
     try { if (audio()) SOUNDS[name](); } catch (e) { console.warn('sfx', name, e); }   // decoration only: never break the app
   }
 

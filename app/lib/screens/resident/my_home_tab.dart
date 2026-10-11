@@ -6,6 +6,7 @@ import '../../api.dart';
 import '../../embed/html_frame.dart';
 import '../../sfx.dart';
 import '../../ui.dart';
+import '../../widgets/community.dart';
 
 /// Unit control: an interactive 3D apartment plus matching switches.
 /// Both stay in sync with the server, so a change on one device shows on the other.
@@ -101,6 +102,8 @@ class _MyHomeTabState extends State<MyHomeTab> {
             borderRadius: BorderRadius.circular(16),
             child: SizedBox(height: 340, child: HtmlFrame(src: 'three/apartment.html', controller: _frame, onMessage: _onFrame, active: widget.active)),
           ),
+          const SizedBox(height: 12),
+          const EnergyCard(),
           const SectionTitle('Lights'),
           _toggle(Icons.weekend_rounded, 'Living room', 'light_living', amber),
           _toggle(Icons.kitchen_rounded, 'Kitchen', 'light_kitchen', amber),

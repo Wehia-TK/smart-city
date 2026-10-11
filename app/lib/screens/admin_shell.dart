@@ -2,10 +2,12 @@ import 'package:flutter/material.dart';
 
 import '../api.dart';
 import '../ui.dart';
+import '../widgets/community.dart';
 import '../widgets/compound_map.dart';
 import '../widgets/gate_log.dart';
 import '../widgets/live_cards.dart';
 import 'admin_facilities.dart';
+import 'admin_more.dart';
 
 /// Compound management dashboard.
 class AdminShell extends StatefulWidget {
@@ -24,12 +26,24 @@ class _AdminShellState extends State<AdminShell> {
     final wide = MediaQuery.of(context).size.width >= 900;
     const destinations = [
       (Icons.dashboard_rounded, 'Overview'),
+      (Icons.insights_rounded, 'Analytics'),
+      (Icons.warning_amber_rounded, 'Safety'),
+      (Icons.campaign_rounded, 'Notices'),
       (Icons.apartment_rounded, 'Units'),
       (Icons.sports_tennis_rounded, 'Facilities'),
       (Icons.history_rounded, 'Gate log'),
       (Icons.tune_rounded, 'Settings'),
     ];
-    final pages = [_Overview(active: _tab == 0), const _Units(), const AdminFacilities(), const _Log(), const _Settings()];
+    final pages = [
+      _Overview(active: _tab == 0),
+      const AdminAnalytics(),
+      const AdminSafety(),
+      const AdminNotices(),
+      const _Units(),
+      const AdminFacilities(),
+      const _Log(),
+      const _Settings(),
+    ];
     final title = Row(children: [
       Container(
         width: 32,
@@ -46,14 +60,21 @@ class _AdminShellState extends State<AdminShell> {
     ]);
 
     if (!wide) {
+      // Eight sections don't fit a bottom bar on a phone: use a side menu instead.
       return Scaffold(
-        appBar: AppBar(title: title, actions: [signOut]),
-        body: IndexedStack(index: _tab, children: pages),
-        bottomNavigationBar: NavigationBar(
+        appBar: AppBar(title: Text(destinations[_tab].$2), actions: [signOut]),
+        drawer: NavigationDrawer(
           selectedIndex: _tab,
-          onDestinationSelected: (i) => setState(() => _tab = i),
-          destinations: [for (final (i, l) in destinations) NavigationDestination(icon: Icon(i), label: l)],
+          onDestinationSelected: (i) {
+            setState(() => _tab = i);
+            Navigator.pop(context);
+          },
+          children: [
+            Padding(padding: const EdgeInsets.fromLTRB(20, 20, 16, 12), child: title),
+            for (final (i, l) in destinations) NavigationDrawerDestination(icon: Icon(i), label: Text(l)),
+          ],
         ),
+        body: IndexedStack(index: _tab, children: pages),
       );
     }
     return Scaffold(
@@ -87,6 +108,7 @@ class _Overview extends StatelessWidget {
     final log = const Card(clipBehavior: Clip.antiAlias, child: GateLog(limit: 7, shrinkWrap: true));
 
     return ListView(padding: const EdgeInsets.all(20), children: [
+      const AlertBanner(),
       Poller(
         path: '/api/admin/overview',
         every: const Duration(seconds: 3),

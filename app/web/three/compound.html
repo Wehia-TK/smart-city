@@ -1050,6 +1050,36 @@ function setNight(on) {
 }
 modeBtn.onclick = () => { setNight(!night); sfx.play(night ? 'night' : 'day'); };
 
+// ================================================================ emergency alerts
+// A building with an active alert gets a pulsing red shell and a warning label.
+const alertGroup = new THREE.Group();
+scene.add(alertGroup);
+const alertMat = new THREE.MeshBasicMaterial({ color: 0xef4444, transparent: true, opacity: 0.3, depthWrite: false });
+let alertKey = '';
+function setAlerts(list) {
+  const key = JSON.stringify(list);
+  if (key === alertKey) return;
+  alertKey = key;
+  for (const c of [...alertGroup.children]) { alertGroup.remove(c); if (c.material && c.material.map) c.material.map.dispose(); }
+  for (const a of list) {
+    const spots = a.building === 'V'
+      ? villaSpots.map(v => [v.x, v.z, 9.5, 14, 13])
+      : BUILDINGS[a.building] ? [[BUILDINGS[a.building][0], BUILDINGS[a.building][1], buildingTop(a.building) + 1.5, BW + 3.5, BD + 3.5]] : [];
+    for (const [x, z, h, w, d] of spots) {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), alertMat);
+      m.position.set(x, h / 2, z);
+      alertGroup.add(m);
+    }
+    if (spots.length) {
+      const [x, z, h] = spots[0];
+      const l = label(scene, `⚠ ${a.label.toUpperCase()} · ${a.building === 'V' ? 'VILLAS' : 'BUILDING ' + a.building}`, x, h + 9, z, 3,
+        { color: '#ffffff', bg: 'rgba(220,38,38,.95)' });
+      scene.remove(l);
+      alertGroup.add(l);
+    }
+  }
+}
+
 // ================================================================ messages from Flutter
 let gateOpenUntil = 0;
 addEventListener('message', e => {
@@ -1059,6 +1089,7 @@ addEventListener('message', e => {
   if (msg.type === 'gate') gateOpenUntil = performance.now() + 4500;
   if (msg.type === 'reset_view') { const v = homeView(); flyTo(v.pos, v.target, 900, () => (controls.autoRotate = true)); }
   if (msg.type === 'night') setNight(!!msg.value);
+  if (msg.type === 'alerts') setAlerts(msg.alerts || []);
 });
 
 // ================================================================ loop
@@ -1099,6 +1130,7 @@ startLoop(renderer, (t, dt) => {
   waterTex.offset.set(t * 0.02, t * 0.013);
   scene.userData.lagoonTex.offset.set(t * 0.004, t * 0.003);
   hiMat.emissiveIntensity = 0.45 + 0.35 * Math.sin(t * 3);
+  alertMat.opacity = 0.18 + 0.2 * (0.5 + 0.5 * Math.sin(t * 6));
   hiFacade.emissiveIntensity = 0.4 + 0.3 * Math.sin(t * 3);
   if (pin) pin.position.y = topOf(units.get(highlight)) + 2.8 + Math.sin(t * 2.5) * 0.5;
   if (hiVilla.visible) hiVilla.material.emissiveIntensity = 0.45 + 0.35 * Math.sin(t * 3);

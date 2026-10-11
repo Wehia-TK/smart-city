@@ -29,7 +29,13 @@
 | 12 | Phone | **Club** → See membership plans → Family Club → subscribe. The card shows who's covered (family, not staff) | Memberships. Members get 20% off courts. |
 | 13 | Laptop | Security → switch the scanner to **Clubhouse** → scan the resident's personal QR → **WELCOME TO THE CLUB**. Scan a non-member → **NO CLUB ACCESS** | One personal pass works for both the gate and the gym. |
 | 14 | Laptop | **Admin** tab: overview stats, 3D map with live parking, **Facilities** (court schedule, utilisation, membership revenue), gate log, invite limit setting | The management dashboard. |
-| 15 | — | Open `docs/system-design.md` | "Next: ESP32 nodes in Wokwi connected to Azure IoT Hub, then the hardware stations." |
+| 15 | Laptop → Phone | Admin → **Notices** → post "Pool reopens tomorrow" → the phone chimes and shows it, and it's listed on Home | Management can reach every resident at once. |
+| 16 | Phone | **My Home** → energy card. Turn on the AC and watch the live kW jump and today's kWh climb | "This is where the ESP32 current sensor plugs in." |
+| 17 | Laptop → Phone | Admin → **Safety** → Gas leak · Building C → Raise. The phone goes full-screen red with a siren, the map shows Building C pulsing red → tap **I'm safe** → the admin sees 1/4 accounted for → **Resolve** | The full IoT story: sensor → cloud → people. In production the MQ-135 gas node raises this automatically. |
+| 18 | Laptop | Admin → **Analytics**: gate traffic by hour, court bookings by day, memberships by plan | Management insight. |
+
+> Step 3 now also shows the visitor-arrival notification: when the guard scans a visitor's QR, the resident's phone says "*Name* just arrived".
+| 19 | — | Open `docs/system-design.md` | "Next: ESP32 nodes in Wokwi connected to Azure IoT Hub, then the hardware stations." |
 
 ## Be upfront about
 - **Parking and environment data are simulated** by the server. The ESP32/Wokwi nodes come next in the build plan.

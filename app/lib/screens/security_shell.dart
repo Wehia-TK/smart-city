@@ -4,6 +4,7 @@ import '../api.dart';
 import '../embed/html_frame.dart';
 import '../sfx.dart';
 import '../ui.dart';
+import '../widgets/community.dart';
 import '../widgets/compound_map.dart';
 import '../widgets/gate_log.dart';
 import '../widgets/live_cards.dart';
@@ -156,6 +157,7 @@ class _GatePageState extends State<_GatePage> {
     ]);
 
     return ListView(padding: const EdgeInsets.all(16), children: [
+      const AlertBanner(),
       if (wide)
         Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Expanded(flex: 3, child: scanner),

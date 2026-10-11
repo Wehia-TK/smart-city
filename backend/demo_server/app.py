@@ -28,8 +28,8 @@ from functools import wraps
 from flask import Flask, abort, g, jsonify, request, send_from_directory
 from itsdangerous import BadSignature, URLSafeSerializer
 
-from seed import (FACILITIES, MAX_UPCOMING_BOOKINGS, MEMBER_COURT_DISCOUNT, PLANS, SCHEMA,
-                  home_defaults, seed_data)
+from seed import (ALERT_KINDS, FACILITIES, MAX_UPCOMING_BOOKINGS, MEMBER_COURT_DISCOUNT, PLANS, POWER_W, SCHEMA,
+                  TARIFF, TRAFFIC_BASELINE, home_defaults, seed_data)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DATA_FILE = os.environ.get("SC_DATA") or ("/tmp/sc-data.json" if os.environ.get("VERCEL")
@@ -434,6 +434,9 @@ def _decide(token):
         if p["single_use"]:
             p["status"] = "used"
         what = f"{p['company']} ride" if p["type"] == "ride" else "Visitor"
+        notify(p["unit"], "arrival",
+               f"Your {p['company']} driver is at the gate" if p["type"] == "ride" else f"{p['name']} just arrived",
+               "Entered through the main gate" + (f" · {p['plate']}" if p["plate"] else ""))
         return log_gate("granted", f"{what} for {p['unit']}", subject, p["unit"])
 
     return log_gate("denied", "Unknown QR type")
@@ -518,6 +521,7 @@ def home_set():
     body = request.get_json(force=True)
     with lock:
         state = DB["home"][g.user["unit"]]
+        settle_energy(g.user["unit"])
         for k, v in body.items():
             if k not in state:
                 return jsonify(error=f"Unknown device {k}"), 400
@@ -526,6 +530,7 @@ def home_set():
             elif not isinstance(v, bool):
                 return jsonify(error=f"{k} must be true/false"), 400
             state[k] = v
+        DB["energy"][g.user["unit"]]["watts"] = unit_power(state)["total"]
         commit()
     return jsonify(state)
 
@@ -763,7 +768,229 @@ def membership_autorenew(mid):
     return jsonify(public_membership(m))
 
 
+# --------------------------------------------------------------------------- notifications & announcements
+
+def notify(unit, kind, title, body):
+    DB["notifications"].append({"id": uuid.uuid4().hex[:8], "unit": unit, "kind": kind, "title": title,
+                                "body": body, "ts": time.time()})
+    del DB["notifications"][:-200]
+
+
+@app.get("/api/notifications")
+@require(*RESIDENT_ROLES)
+def notifications():
+    """New arrivals for my unit and new announcements since `since` (server time).
+    The first call (no `since`) returns nothing but the server's clock, so old items aren't replayed."""
+    since = request.args.get("since", type=float)
+    now_ts = time.time()
+    if since is None:
+        return jsonify(now=now_ts, items=[])
+    items = [n for n in DB["notifications"] if n["unit"] == g.user["unit"] and n["ts"] > since]
+    items += [{"id": a["id"], "kind": "announcement", "title": a["title"], "body": a["body"], "ts": a["created_at"]}
+              for a in DB["announcements"] if a["created_at"] > since]
+    return jsonify(now=now_ts, items=sorted(items, key=lambda n: n["ts"]))
+
+
+@app.get("/api/announcements")
+@require()
+def list_announcements():
+    return jsonify(sorted(DB["announcements"], key=lambda a: -a["created_at"])[:20])
+
+
+@app.post("/api/admin/announcements")
+@require("admin")
+def post_announcement():
+    body = request.get_json(force=True)
+    title = (body.get("title") or "").strip()
+    if not title:
+        return jsonify(error="A title is required"), 400
+    a = {"id": uuid.uuid4().hex[:8], "title": title, "body": (body.get("body") or "").strip(),
+         "priority": "important" if body.get("priority") == "important" else "info",
+         "author": g.user["name"], "created_at": time.time()}
+    with lock:
+        DB["announcements"].append(a)
+        commit()
+    return jsonify(a), 201
+
+
+@app.delete("/api/admin/announcements/<aid>")
+@require("admin")
+def delete_announcement(aid):
+    with lock:
+        DB["announcements"] = [a for a in DB["announcements"] if a["id"] != aid]
+        commit()
+    return jsonify(ok=True)
+
+
+# --------------------------------------------------------------------------- emergency alerts
+
+def alert_residents(a):
+    """Residents living in the alert's building (villas count as building V)."""
+    return [u for u in DB["users"] if u["role"] in RESIDENT_ROLES and u.get("active", True)
+            and DB["units"].get(u.get("unit"), {}).get("building") == a["building"]]
+
+
+def public_alert(a, viewer=None):
+    affected = alert_residents(a)
+    out = {**a, "label": ALERT_KINDS[a["kind"]]["label"], "advice": ALERT_KINDS[a["kind"]]["advice"],
+           "affected": len(affected), "safe_count": sum(1 for u in affected if u["id"] in a["safe"])}
+    if viewer is not None:
+        out["me_safe"] = viewer["id"] in a["safe"]
+    if viewer is None or viewer["role"] in ("admin", "security"):
+        out["residents"] = [{"name": u["name"], "unit": u["unit"], "safe": u["id"] in a["safe"]} for u in affected]
+    return out
+
+
+@app.get("/api/alerts/active")
+@require()
+def active_alerts():
+    items = [a for a in DB["alerts"] if a["active"]]
+    if g.user["role"] in RESIDENT_ROLES:
+        mine = DB["units"].get(g.user["unit"], {}).get("building")
+        items = [a for a in items if a["building"] == mine]
+    return jsonify([public_alert(a, g.user) for a in items])
+
+
+@app.post("/api/alerts/<aid>/safe")
+@require(*RESIDENT_ROLES)
+def mark_safe(aid):
+    with lock:
+        a = next((a for a in DB["alerts"] if a["id"] == aid and a["active"]), None)
+        if not a:
+            return jsonify(error="This alert has ended"), 404
+        if g.user["id"] not in a["safe"]:
+            a["safe"].append(g.user["id"])
+        commit()
+    return jsonify(public_alert(a, g.user))
+
+
+@app.get("/api/admin/alerts")
+@require("admin", "security")
+def admin_alerts():
+    return jsonify([public_alert(a) for a in sorted(DB["alerts"], key=lambda a: -a["created_at"])[:20]])
+
+
+@app.post("/api/admin/alerts")
+@require("admin")
+def raise_alert():
+    body = request.get_json(force=True)
+    kind, building = body.get("kind"), (body.get("building") or "").upper()
+    if kind not in ALERT_KINDS:
+        return jsonify(error="Unknown alert type"), 400
+    if not any(u["building"] == building for u in DB["units"].values()):
+        return jsonify(error=f"Building {building} doesn't exist"), 400
+    with lock:
+        if any(a["active"] and a["building"] == building for a in DB["alerts"]):
+            return jsonify(error=f"Building {building} already has an active alert"), 409
+        a = {"id": uuid.uuid4().hex[:8], "kind": kind, "building": building, "active": True, "safe": [],
+             "source": body.get("source") or "Manual trigger (admin)", "created_by": g.user["name"],
+             "created_at": time.time(), "resolved_at": None}
+        DB["alerts"].append(a)
+        commit()
+    return jsonify(public_alert(a)), 201
+
+
+@app.post("/api/admin/alerts/<aid>/resolve")
+@require("admin")
+def resolve_alert(aid):
+    with lock:
+        a = next((a for a in DB["alerts"] if a["id"] == aid), None)
+        if not a:
+            return jsonify(error="Alert not found"), 404
+        a["active"] = False
+        a["resolved_at"] = time.time()
+        commit()
+    return jsonify(public_alert(a))
+
+
+# --------------------------------------------------------------------------- energy (simulated meter)
+
+def unit_power(state):
+    lights = sum(1 for k, v in state.items() if k.startswith("light_") and v) * POWER_W["light"]
+    ac = POWER_W["ac_on"] if state.get("ac_on") else 0
+    tv = POWER_W["tv_on"] if state.get("tv_on") else 0
+    return {"base": POWER_W["base"], "lights": lights, "ac": ac, "tv": tv,
+            "total": POWER_W["base"] + lights + ac + tv}
+
+
+def morning_kwh(now_dt):
+    """Usage so far today before anything was tracked: a light overnight + morning profile."""
+    h = now_dt.hour + now_dt.minute / 60
+    return round(0.22 * h + (0.9 if h > 7 else 0), 3)
+
+
+def energy_now(unit):
+    """kWh used today, from the last settled reading plus the current draw since then. Reads don't write."""
+    today = date.today().isoformat()
+    e = DB["energy"].get(unit)
+    t = time.time()
+    if not e or e["day"] != today:
+        return morning_kwh(datetime.now()), unit_power(DB["home"][unit])["total"]
+    return e["kwh"] + e["watts"] * (t - e["ts"]) / 3.6e6, e["watts"]
+
+
+def settle_energy(unit):
+    kwh, watts = energy_now(unit)
+    DB["energy"][unit] = {"day": date.today().isoformat(), "kwh": kwh, "ts": time.time(), "watts": watts}
+
+
+def tariff_cost(kwh):
+    cost, left = 0.0, kwh
+    for size, price in TARIFF:
+        take = min(left, size)
+        cost += take * price
+        left -= take
+        if left <= 0:
+            break
+    return cost
+
+
+@app.get("/api/energy")
+@require(*RESIDENT_ROLES)
+def energy():
+    unit = g.user["unit"]
+    kwh_today, _ = energy_now(unit)
+    power = unit_power(DB["home"][unit])
+    history = []
+    for back in range(6, 0, -1):
+        d = date.today() - timedelta(days=back)
+        rng = random.Random(f"{unit}:{d.isoformat()}")
+        history.append({"date": d.isoformat(), "kwh": round(8 + rng.random() * 7 + (5 if rng.random() < 0.35 else 0), 2)})
+    history.append({"date": date.today().isoformat(), "kwh": round(kwh_today, 2)})
+    month_kwh = round(sum(h["kwh"] for h in history[:-1]) / 6 * 30)
+    month_cost = tariff_cost(month_kwh)
+    rate = month_cost / month_kwh if month_kwh else 0
+    return jsonify(power_w=power, kwh_today=round(kwh_today, 3), cost_today=round(kwh_today * rate, 2),
+                   history=history, month_kwh=month_kwh, month_cost=round(month_cost),
+                   note="Estimate using Egyptian residential tiers")
+
+
 # --------------------------------------------------------------------------- admin
+
+@app.get("/api/admin/analytics")
+@require("admin")
+def admin_analytics():
+    now_dt = datetime.now()
+    midnight = datetime.combine(date.today(), datetime.min.time()).timestamp()
+    real = [0] * 24
+    for e in DB["gate_events"]:
+        if e["ts"] >= midnight and e["decision"] == "granted" and e["kind"] != "club":
+            real[datetime.fromtimestamp(e["ts"]).hour] += 1
+    entries = [{"hour": h, "typical": TRAFFIC_BASELINE[h], "today": real[h]} for h in range(now_dt.hour + 1)]
+    days = []
+    for i in range(7):
+        d = (date.today() + timedelta(days=i)).isoformat()
+        counts = {f["id"]: sum(1 for b in DB["bookings"] if b["date"] == d and b["facility"] == f["id"] and b["status"] == "booked")
+                  for f in FACILITIES}
+        days.append({"date": d, **counts})
+    plans = []
+    for plan in PLANS:
+        active = [m for m in DB["memberships"] if m["plan"] == plan["id"] and membership_status(m) == "active"]
+        plans.append({"name": plan["name"], "count": len(active), "revenue": sum(m["price"] for m in active)})
+    residents = [u for u in DB["users"] if u["role"] in RESIDENT_ROLES and u.get("active", True)]
+    return jsonify(entries_by_hour=entries, bookings_next_7=days, facilities=[{"id": f["id"], "name": f["name"]} for f in FACILITIES],
+                   memberships_by_plan=plans, occupied_units=len({u["unit"] for u in residents}), units=len(DB["units"]))
+
 
 @app.get("/api/admin/facilities")
 @require("admin")
