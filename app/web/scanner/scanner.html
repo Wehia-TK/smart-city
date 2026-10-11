@@ -26,7 +26,6 @@
   <select id="cams" hidden></select>
   <div id="err"></div>
 </div>
-<script src="../vendor/jsQR.js"></script>
 <script>
 const FID = new URLSearchParams(location.search).get('fid') || '';
 const send = m => parent.postMessage({ ...m, fid: FID }, '*');
@@ -63,24 +62,32 @@ async function start(deviceId) {
 }
 cams.onchange = () => start(cams.value);
 
-function tick() {
-  if (video.readyState >= 2) {
-    // Scan a downscaled frame: fast enough for 10+ fps on a laptop.
-    const scale = Math.min(1, 640 / video.videoWidth);
-    canvas.width = video.videoWidth * scale;
-    canvas.height = video.videoHeight * scale;
-    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-    const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
-    const code = jsQR(img.data, img.width, img.height, { inversionAttempts: 'dontInvert' });
-    const t = performance.now();
-    if (code && code.data && (code.data !== last || t - lastAt > 4000)) {
-      last = code.data; lastAt = t;
-      frame.classList.add('hit');
-      setTimeout(() => frame.classList.remove('hit'), 600);
-      send({ type: 'scan', token: code.data });
-    }
+// Decoding runs in a worker, one frame at a time, on the centre square around the on-screen
+// frame only (downscaled to 400 px). The page and the 3D map stay smooth while it scans.
+const worker = new Worker('qr-worker.js');
+const SIZE = 400;
+let busy = false;
+worker.onmessage = e => {
+  busy = false;
+  const data = e.data, t = performance.now();
+  if (data && (data !== last || t - lastAt > 4000)) {
+    last = data; lastAt = t;
+    frame.classList.add('hit');
+    setTimeout(() => frame.classList.remove('hit'), 600);
+    send({ type: 'scan', token: data });
   }
-  requestAnimationFrame(tick);
+};
+canvas.width = canvas.height = SIZE;
+function tick() {
+  if (!busy && !document.hidden && video.readyState >= 2) {
+    const side = Math.min(video.videoWidth, video.videoHeight) * 0.8;
+    const sx = (video.videoWidth - side) / 2, sy = (video.videoHeight - side) / 2;
+    ctx.drawImage(video, sx, sy, side, side, 0, 0, SIZE, SIZE);
+    const img = ctx.getImageData(0, 0, SIZE, SIZE);
+    busy = true;
+    worker.postMessage({ data: img.data.buffer, width: SIZE, height: SIZE }, [img.data.buffer]);
+  }
+  setTimeout(tick, 80);
 }
 
 window.addEventListener('message', e => {
