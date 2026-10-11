@@ -140,9 +140,10 @@ def active_visitor_count(unit):
                if p["unit"] == unit and p["type"] == "visitor" and pass_status(p) == "active")
 
 
-def log_gate(decision, reason, subject="", unit="", kind="qr"):
-    ev = {"id": uuid.uuid4().hex[:8], "ts": now(), "kind": kind, "decision": decision,
-          "reason": reason, "subject": subject, "unit": unit}
+def log_gate(decision, reason, subject="", unit="", kind="qr", **refs):
+    """refs: pass_id / delivery_id / user_id, so the live 3D map can animate the right car or person."""
+    ev = {"id": uuid.uuid4().hex[:8], "ts": time.time(), "kind": kind, "decision": decision,
+          "reason": reason, "subject": subject, "unit": unit, **refs}
     DB["gate_events"].insert(0, ev)
     del DB["gate_events"][200:]
     return ev
@@ -398,10 +399,10 @@ def _clubhouse_checkin(token):
         return log_gate("denied", "Resident access removed", kind="club")
     m = membership_for(u)
     if not m:
-        return log_gate("denied", "No active clubhouse membership", u["name"], u["unit"], kind="club")
+        return log_gate("denied", "No active clubhouse membership", u["name"], u["unit"], kind="club", user_id=u["id"])
     plan = plan_by_id(m["plan"])
     until = datetime.fromtimestamp(m["end"]).strftime("%d %b")
-    return log_gate("granted", f"{plan['name']} · until {until}", u["name"], u["unit"], kind="club")
+    return log_gate("granted", f"{plan['name']} · until {until}", u["name"], u["unit"], kind="club", user_id=u["id"])
 
 
 def _decide(token):
@@ -416,7 +417,7 @@ def _decide(token):
         if not u or not u.get("active", True):
             return log_gate("denied", "Resident access removed")
         label = "Owner" if u["role"] == "owner" else (u.get("relation") or "member").capitalize()
-        return log_gate("granted", f"{label} of {u['unit']}", u["name"], u["unit"])
+        return log_gate("granted", f"{label} of {u['unit']}", u["name"], u["unit"], user_id=u["id"])
 
     if data["kind"] == "p":
         p = next((p for p in DB["passes"] if p["id"] == data["id"]), None)
@@ -425,11 +426,11 @@ def _decide(token):
         status = pass_status(p)
         subject = p["name"] + (f" (⁨{p['plate']}⁩)" if p["plate"] else "")
         if status == "revoked":
-            return log_gate("denied", "Pass revoked by resident", subject, p["unit"])
+            return log_gate("denied", "Pass revoked by resident", subject, p["unit"], pass_id=p["id"])
         if status == "used":
-            return log_gate("denied", "Single-use pass already used", subject, p["unit"])
+            return log_gate("denied", "Single-use pass already used", subject, p["unit"], pass_id=p["id"])
         if status == "expired":
-            return log_gate("denied", "Pass expired", subject, p["unit"])
+            return log_gate("denied", "Pass expired", subject, p["unit"], pass_id=p["id"])
         p["entries"] += 1
         if p["single_use"]:
             p["status"] = "used"
@@ -437,7 +438,7 @@ def _decide(token):
         notify(p["unit"], "arrival",
                f"Your {p['company']} driver is at the gate" if p["type"] == "ride" else f"{p['name']} just arrived",
                "Entered through the main gate" + (f" · {p['plate']}" if p["plate"] else ""))
-        return log_gate("granted", f"{what} for {p['unit']}", subject, p["unit"])
+        return log_gate("granted", f"{what} for {p['unit']}", subject, p["unit"], pass_id=p["id"])
 
     return log_gate("denied", "Unknown QR type")
 
@@ -446,6 +447,53 @@ def _decide(token):
 @require("security", "admin")
 def gate_events():
     return jsonify(DB["gate_events"][:50])
+
+
+def gate_queue(viewer):
+    """Who is waiting outside the gate right now: visitor/ride passes that haven't entered yet
+    and couriers waiting for the resident's answer. Oldest first, at most 6."""
+    t = now()
+    staff = viewer["role"] in ("security", "admin")
+    own = viewer.get("unit")
+    items = []
+    for p in DB["passes"]:
+        if pass_status(p) != "active" or p["valid_from"] > t or p["entries"] > 0:
+            continue
+        items.append({"id": f"p:{p['id']}", "kind": p["type"], "unit": p["unit"], "company": p["company"],
+                      "plate": p["plate"] if staff or p["unit"] == own else "",
+                      "name": p["name"] if staff or p["unit"] == own else "", "since": p["created_at"]})
+    for d in DB["deliveries"]:
+        if d["status"] == "pending":
+            items.append({"id": f"d:{d['id']}", "kind": "delivery", "unit": d["unit"], "company": d["company"],
+                          "plate": "", "name": d["courier"] if staff or d["unit"] == own else "", "since": d["created_at"]})
+    return sorted(items, key=lambda i: i["since"])[:6]
+
+
+@app.get("/api/gate/live")
+@require()
+def gate_live():
+    """Feed for the live 3D map: the queue outside the gate and gate events since `since`.
+    Residents get no names except for their own unit's visitors."""
+    since = request.args.get("since", type=float)
+    staff = g.user["role"] in ("security", "admin")
+    events = []
+    if since is not None:
+        for e in DB["gate_events"]:
+            if e["ts"] <= since:
+                break
+            events.append({k: e.get(k) for k in ("id", "ts", "kind", "decision", "unit", "pass_id", "delivery_id", "user_id")}
+                          | ({"subject": e["subject"]} if staff else {}))
+    return jsonify(now=time.time(), queue=gate_queue(g.user), events=list(reversed(events)))
+
+
+@app.get("/api/gate/pass/<pid>")
+@require("security", "admin")
+def gate_pass(pid):
+    """Details and QR for a car waiting at the gate (tapped in the 3D view)."""
+    p = next((p for p in DB["passes"] if p["id"] == pid), None)
+    if not p:
+        return jsonify(error="Pass not found"), 404
+    return jsonify(public_pass(p) | {"token": qr_sign("p", pid, p["valid_to"])})
 
 
 @app.post("/api/gate/open")
@@ -502,7 +550,7 @@ def delivery_respond(did):
         subject = f"{d['company']} courier" + (f" {d['courier']}" if d["courier"] else "")
         log_gate("granted" if approve else "denied",
                  f"Delivery {'approved' if approve else 'rejected'} by {g.user['name']}",
-                 subject, d["unit"], kind="delivery")
+                 subject, d["unit"], kind="delivery", delivery_id=d["id"])
         commit()
     return jsonify(d)
 

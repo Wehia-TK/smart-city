@@ -34,6 +34,12 @@
 | 17 | Laptop → Phone | Admin → **Safety** → Gas leak · Building C → Raise. The phone goes full-screen red with a siren, the map shows Building C pulsing red → tap **I'm safe** → the admin sees 1/4 accounted for → **Resolve** | The full IoT story: sensor → cloud → people. In production the MQ-135 gas node raises this automatically. |
 | 18 | Laptop | Admin → **Analytics**: gate traffic by hour, court bookings by day, memberships by plan | Management insight. |
 
+### The live 3D gate (works alongside steps 4–8)
+- The security console's map starts **at the main gate**. When a resident creates a visitor or Uber pass, or security registers a courier, **a car drives up and queues at the closed barrier** with a label ("Visitor · Hana → C-302").
+- Scanning the pass, or **tapping the car → Check pass**, lifts the barrier and that car drives to its building. A denied pass makes the car turn around and leave. **Open gate manually** lets the front car in.
+- Residents who scan in walk from the gate to their building. Gym check-ins walk into the clubhouse.
+- Point out: **adaptive traffic lights** (the side road only gets green when a car is waiting; they can never show conflicting greens), **people crossing at zebras with cars giving way**, and at **night** (moon button) **street lamps that brighten as cars and people pass**.
+
 > Step 3 now also shows the visitor-arrival notification: when the guard scans a visitor's QR, the resident's phone says "*Name* just arrived".
 | 19 | — | Open `docs/system-design.md` | "Next: ESP32 nodes in Wokwi connected to Azure IoT Hub, then the hardware stations." |
 

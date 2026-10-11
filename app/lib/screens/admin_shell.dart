@@ -4,6 +4,7 @@ import '../api.dart';
 import '../ui.dart';
 import '../widgets/community.dart';
 import '../widgets/compound_map.dart';
+import '../widgets/gate_car_sheet.dart';
 import '../widgets/gate_log.dart';
 import '../widgets/live_cards.dart';
 import 'admin_facilities.dart';
@@ -103,7 +104,10 @@ class _Overview extends StatelessWidget {
     final wide = MediaQuery.of(context).size.width >= 1200;
     final map = Card(
       clipBehavior: Clip.antiAlias,
-      child: SizedBox(height: wide ? 480 : 340, child: CompoundMap(active: active)),
+      child: SizedBox(
+        height: wide ? 480 : 340,
+        child: CompoundMap(active: active, onCarTap: (car) => showGateCarSheet(context, car)),
+      ),
     );
     final log = const Card(clipBehavior: Clip.antiAlias, child: GateLog(limit: 7, shrinkWrap: true));
 

@@ -752,25 +752,283 @@ function setParking(spots) {
   lotCars.body.instanceMatrix.needsUpdate = lotCars.cabin.instanceMatrix.needsUpdate = true;
 }
 
-// ================================================================ traffic (all moving cars are 4 instanced meshes)
+// ================================================================ walkways & clubhouse entrance
+// Paths link every building door to the street network; they also define where people walk.
+const walkSegments = [];
+function walkway(points, width = 2.2) {
+  for (let i = 1; i < points.length; i++) {
+    const [x0, z0] = points[i - 1], [x1, z1] = points[i];
+    const len = Math.hypot(x1 - x0, z1 - z0);
+    B.box(len + width * 0.6, 0.09, width, 0xd8d2c4, (x0 + x1) / 2, 0.05, (z0 + z1) / 2, { ry: Math.atan2(-(z1 - z0), x1 - x0), cast: false });
+    walkSegments.push([x0, z0, x1, z1]);
+  }
+}
+const CLUB_DOOR = [64.2, -30];
+const WALKS = [
+  [[-62, -36.6], [-62, -27], [-42.8, -27], [-42.8, -6.4]],          // I -> west connector -> boulevard
+  [[-62, 36.6], [-62, 27], [-42.8, 27], [-42.8, 6.4]],              // J
+  [[72, -43.6], [72, -38.5], [59, -38.5], [59, -30], CLUB_DOOR],    // K -> clubhouse
+  [[52, -9], [52, -30], CLUB_DOOR],                                  // parking P1 -> clubhouse
+  [[72, 43.6], [72, 38.5], [59, 38.5], [59, 31], [52, 31], [52, 9]], // L -> market -> P2
+  [[130, -41.6], [130, -37.5], [145, -37.5], [145, -6.4]],           // S
+  [[160, -41.6], [160, -37.5], [175, -37.5], [175, -6.4]],           // T
+  [[190, -41.6], [190, -37.5], [204, -37.5], [204, -13.5]],          // U
+];
+for (const w of WALKS) walkway(w);
+// pedestrian arcs around the roundabout, joining the phase 1 and phase 2 sidewalks
+const RB_WALK_R = 17.2;
+const rbArc = (north) => Array.from({ length: 13 }, (_, i) => {
+  const a0 = Math.atan2(north ? -5.9 : 5.9, -Math.sqrt(RB_WALK_R ** 2 - 5.9 ** 2));
+  const a1 = Math.atan2(north ? -5.9 : 5.9, Math.sqrt(RB_WALK_R ** 2 - 5.9 ** 2));
+  const d = a1 - a0;
+  const a = a0 + d * i / 12;
+  return [RB.x + Math.cos(a) * RB_WALK_R, RB.z + Math.sin(a) * RB_WALK_R];
+});
+const RB_ARC_N = rbArc(true), RB_ARC_S = rbArc(false);
+walkway(RB_ARC_N, 2);
+walkway(RB_ARC_S, 2);
+// clubhouse entrance: canopy, glass doors and member turnstiles facing parking P1
+box(4.5, 0.25, 6, 0x0f766e, 63.2, 3.2, -30);
+for (const z of [-32.7, -27.3]) box(0.25, 3.2, 0.25, 0x334155, 61.2, 1.6, z);
+box(0.12, 2.6, 3.2, 0x7dd3fc, 64.95, 1.45, -30, { transparent: true, opacity: 0.6, roughness: 0.05, cast: false });
+for (let i = 0; i < 3; i++) box(0.9, 1, 0.18, 0xcbd5e1, 62.4, 0.5, -31.4 + i * 1.4, { metalness: 0.6, roughness: 0.3 });
+label(scene, 'Club entrance', 62, 5.2, -30, 1.5);
+
+// ================================================================ smart traffic lights
+// Two junctions where the connector roads meet the boulevard. Each runs an interlocked phase
+// sequence on its own (like the ESP32 controller will): the side road only gets green when a
+// car is actually waiting, and the two directions can never be green at the same time.
+const JUNCTIONS = [-38, 38].map(jx => ({ x: jx, phase: 'B_G', timer: 0, sideDemand: false }));
+const PHASES = { B_G: ['G', 'R'], B_Y: ['Y', 'R'], ALL1: ['R', 'R'], S_G: ['R', 'G'], S_Y: ['R', 'Y'], ALL2: ['R', 'R'] };
+const signalLamps = new THREE.InstancedMesh(new THREE.SphereGeometry(0.22, 10, 8), new THREE.MeshBasicMaterial({ color: 0xffffff }), JUNCTIONS.length * 4 * 3);
+signalLamps.frustumCulled = false;
+scene.add(signalLamps);
+const signalHeads = [];   // [junction, approach ('B' boulevard / 'S' side), lamp index base]
+{
+  let k = 0;
+  for (const [ji, j] of JUNCTIONS.entries()) {
+    // poles on the four corners; two face boulevard traffic, two face the connector
+    for (const [dx, dz, approach, ry] of [[-4.6, -6.6, 'B', Math.PI / 2], [4.6, 6.6, 'B', -Math.PI / 2], [4.6, -6.6, 'S', 0], [-4.6, 6.6, 'S', Math.PI]]) {
+      const x = j.x + dx, z = dz;
+      B.cyl(0.1, 0.12, 4.2, 0x1f2937, x, 2.1, z, { seg: 8 });
+      box(0.55, 1.6, 0.5, 0x111827, x, 4.1, z, { ry });
+      const off = new THREE.Vector3(0.3, 0, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), ry);
+      for (let i = 0; i < 3; i++) signalLamps.setMatrixAt(k + i, matrixOf(x + off.x, 4.6 - i * 0.48, z + off.z));
+      signalHeads.push([ji, approach, k]);
+      k += 3;
+    }
+    label(scene, 'Adaptive signal', j.x, 7.4, 0, 1.3, { color: '#ffffff', bg: 'rgba(15,23,42,.8)' });
+  }
+}
+const LAMP_RGB = { R: [0xef4444, 0x3f1515], Y: [0xfacc15, 0x3a3110], G: [0x22c55e, 0x0f2a18] };
+function paintSignals() {
+  for (const [ji, approach, k] of signalHeads) {
+    const state = PHASES[JUNCTIONS[ji].phase][approach === 'B' ? 0 : 1];
+    ['R', 'Y', 'G'].forEach((c, i) => signalLamps.setColorAt(k + i, new THREE.Color(LAMP_RGB[c][state === c ? 0 : 1])));
+  }
+  signalLamps.instanceColor.needsUpdate = true;
+}
+paintSignals();
+function stepSignals(dt) {
+  let changed = false;
+  for (const j of JUNCTIONS) {
+    j.timer += dt;
+    const next = (p) => { j.phase = p; j.timer = 0; changed = true; };
+    switch (j.phase) {
+      case 'B_G': if (j.timer > 9 && j.sideDemand) next('B_Y'); break;
+      case 'B_Y': if (j.timer > 2.5) next('ALL1'); break;
+      case 'ALL1': if (j.timer > 1.2) next('S_G'); break;
+      case 'S_G': if (j.timer > 10 || (j.timer > 4 && !j.sideDemand)) next('S_Y'); break;
+      case 'S_Y': if (j.timer > 2.5) next('ALL2'); break;
+      case 'ALL2': if (j.timer > 1.2) next('B_G'); break;
+    }
+    // interlock: by construction no phase is green for both approaches
+    console.assert(!(PHASES[j.phase][0] === 'G' && PHASES[j.phase][1] === 'G'));
+  }
+  if (changed) paintSignals();
+}
+
+// ================================================================ street lamps (adaptive)
+// At night lamps idle at 25% and brighten as cars or people approach.
+const lampPos = [];
+for (let x = -84; x <= 80; x += 10) { lampPos.push([x, -6.9, 0]); lampPos.push([x + 5, 6.9, Math.PI]); }
+for (let x = RB.x + RB.r + 4; x <= CDS.x - CDS.r - 2; x += 10) { lampPos.push([x, -6.9, 0]); lampPos.push([x + 5, 6.9, Math.PI]); }
+for (let x = -34; x <= 34; x += 12) { lampPos.push([x, -22.8, 0]); lampPos.push([x, 22.8, Math.PI]); }
+for (const [k, pts] of crescentPts.entries()) for (let i = 6; i < pts.length - 12; i += 10) {
+  const n = offsetPts([pts[i - 1], pts[i], pts[i + 1]], (k ? 1 : -1) * 5.8)[1];
+  lampPos.push([n.x, n.z, 0]);
+}
+for (const w of WALKS) for (let i = 1; i < w.length; i++) {
+  const [x0, z0] = w[i - 1], [x1, z1] = w[i];
+  if (Math.hypot(x1 - x0, z1 - z0) > 9) lampPos.push([(x0 + x1) / 2 + 1.6, (z0 + z1) / 2 + 1.6, 0]);
+}
+instanced(scene, new THREE.CylinderGeometry(0.08, 0.12, 5, 6).translate(0, 2.5, 0),
+  new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.4, roughness: 0.5 }), lampPos.map(([x, z, r]) => matrixOf(x, 0, z, r)));
+const lampHeadMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+const lampHeads = instanced(scene, new THREE.BoxGeometry(0.9, 0.18, 0.4).translate(0.4, 5, 0), lampHeadMat,
+  lampPos.map(([x, z, r]) => matrixOf(x, 0, z, r)), lampPos.map(() => '#9ca3af'), { cast: false });
+const lampPools = new THREE.InstancedMesh(new THREE.CircleGeometry(3.4, 20).rotateX(-Math.PI / 2),
+  new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }), lampPos.length);
+const lampXZ = lampPos.map(([x, z, r]) => [x + Math.cos(r) * 0.8, z - Math.sin(r) * 0.8]);
+lampXZ.forEach(([x, z], i) => { lampPools.setMatrixAt(i, matrixOf(x, 0.08, z)); lampPools.setColorAt(i, new THREE.Color(0)); });
+scene.add(lampPools);
+const lampLevel = new Float32Array(lampPos.length);
+const LAMP_DIM = new THREE.Color(0x4a3a20), LAMP_FULL = new THREE.Color(0xffe7b0), POOL_FULL = new THREE.Color(0xffc46b);
+const LAMP_DAY = new THREE.Color(0x9ca3af);
+const tmpC = new THREE.Color();
+function stepLamps(dt, agents) {
+  for (let i = 0; i < lampXZ.length; i++) {
+    let want = 0;
+    if (night) {
+      want = 0.25;
+      const [lx, lz] = lampXZ[i];
+      for (const [ax, az] of agents) {
+        const d = Math.abs(ax - lx) + Math.abs(az - lz);
+        if (d < 18) want = Math.max(want, 1 - d / 22);
+      }
+    }
+    lampLevel[i] += (want - lampLevel[i]) * Math.min(1, dt * 3);
+    const l = lampLevel[i];
+    lampHeads.setColorAt(i, night ? tmpC.copy(LAMP_DIM).lerp(LAMP_FULL, l) : LAMP_DAY);
+    lampPools.setColorAt(i, tmpC.copy(POOL_FULL).multiplyScalar(night ? l : 0));
+  }
+  lampHeads.instanceColor.needsUpdate = true;
+  lampPools.instanceColor.needsUpdate = true;
+}
+
+// ================================================================ pedestrians
+// A walking graph: sidewalks, zebra crossings, building doors, walkways, clubhouse, gate.
+const graph = new Map();   // "x,z" -> { x, z, edges: [{ to, crossing }] }
+const key = (x, z) => `${x.toFixed(1)},${z.toFixed(1)}`;
+function node(x, z) { const k = key(x, z); if (!graph.has(k)) graph.set(k, { k, x, z, edges: [] }); return graph.get(k); }
+function link(a, b, crossing = false) { const A = node(...a), Bn = node(...b); A.edges.push({ to: Bn, crossing }); Bn.edges.push({ to: A, crossing }); }
+function chain(points, crossing = false) { for (let i = 1; i < points.length; i++) link(points[i - 1], points[i], crossing); }
+const SIDE = 5.9;
+const P1_STOPS = [-140, -88, -62, -42.8, -24, 0, 24, 38, 52, 66, RB_ARC_N[0][0]];
+const P2_STOPS = [RB_ARC_N[12][0], 130, 145, 160, 175, 190, 193];
+for (const s of [-SIDE, SIDE]) {
+  chain(P1_STOPS.map(x => [x, s]));
+  chain(P2_STOPS.map(x => [x, s]));
+}
+chain(RB_ARC_N); chain(RB_ARC_S);
+link([P1_STOPS.at(-1), -SIDE], RB_ARC_N[0]); link([P2_STOPS[0], -SIDE], RB_ARC_N[12]);
+link([P1_STOPS.at(-1), SIDE], RB_ARC_S[0]); link([P2_STOPS[0], SIDE], RB_ARC_S[12]);
+const CROSSINGS = [-62, -24, 0, 24, 130, 160, 190];
+for (const x of CROSSINGS) link([x, -SIDE], [x, SIDE], true);
+const doors = {};          // building -> door node
+for (const [b, [bx, bz, , front, walk]] of Object.entries(BUILDINGS)) {
+  const door = [bx, bz + front * (BD / 2 + 0.4)];
+  doors[b] = node(...door);
+  if (walk === 4.6) link(door, [bx, Math.sign(bz) * SIDE]);
+}
+for (const w of WALKS) chain(w);
+link([-42.8, -6.4], [-42.8, -SIDE]); link([-42.8, 6.4], [-42.8, SIDE]);
+link([145, -6.4], [145, -SIDE]); link([175, -6.4], [175, -SIDE]);
+link([204, -13.5], [193, -SIDE]);
+link([52, -9], [52, -SIDE]); link([52, 9], [52, SIDE]);
+for (const [b, door] of Object.entries({ I: [-62, -36.6], J: [-62, 36.6], K: [72, -43.6], L: [72, 43.6], S: [130, -41.6], T: [160, -41.6], U: [190, -41.6] })) doors[b] = node(...door);
+const clubDoor = node(...CLUB_DOOR);
+const gateOutside = node(-140, SIDE);
+const DESTINATIONS = [...Object.values(doors), clubDoor, node(59, 31), node(-140, -SIDE)];
+
+function route(from, to) {
+  const prev = new Map([[from, null]]), q = [from];
+  while (q.length) {
+    const n = q.shift();
+    if (n === to) break;
+    for (const e of n.edges) if (!prev.has(e.to)) { prev.set(e.to, { n, crossing: e.crossing }); q.push(e.to); }
+  }
+  if (!prev.has(to)) return null;
+  const pts = [];
+  for (let n = to; n; n = prev.get(n)?.n) pts.unshift({ x: n.x, z: n.z, crossing: prev.get(n)?.crossing || false });
+  return pts;
+}
+const nearestNode = (x, z) => [...graph.values()].reduce((b, n) => (Math.hypot(n.x - x, n.z - z) < Math.hypot(b.x - x, b.z - z) ? n : b));
+
+const MAX_PEOPLE = IS_MOBILE ? 26 : 44, AMBIENT_PEOPLE = IS_MOBILE ? 14 : 26;
+const SHIRTS = ['#0f766e', '#1d4ed8', '#be123c', '#a16207', '#7c3aed', '#334155', '#f8fafc', '#ea580c', '#15803d', '#db2777'];
+const personBody = new THREE.InstancedMesh(new THREE.CapsuleGeometry(0.26, 0.85, 3, 8).translate(0, 0.72, 0),
+  new THREE.MeshStandardMaterial({ roughness: 0.8 }), MAX_PEOPLE);
+const personHead = new THREE.InstancedMesh(new THREE.SphereGeometry(0.2, 10, 8).translate(0, 1.58, 0),
+  new THREE.MeshStandardMaterial({ color: 0xc68b59, roughness: 0.7 }), MAX_PEOPLE);
+for (const m of [personBody, personHead]) { m.castShadow = true; m.frustumCulled = false; scene.add(m); }
+const people = [];
+for (let i = 0; i < MAX_PEOPLE; i++) {
+  personBody.setColorAt(i, new THREE.Color(pick(SHIRTS)));
+  people.push({ i, active: false });
+}
+const hiddenM = new THREE.Matrix4().makeScale(0, 0, 0);
+function spawnPerson({ from, to, speed = 1.3 + rand() * 0.4, color = null, onArrive = null, ambient = false }) {
+  const p = people.find(p => !p.active);
+  if (!p) return null;
+  const path = route(from, to);
+  if (!path || path.length < 2) return null;
+  Object.assign(p, { active: true, path, seg: 1, x: path[0].x, z: path[0].z, speed, phase: rand() * 6, lat: (rand() - 0.5) * 0.9,
+    onArrive, inside: 0, ambient });
+  personBody.setColorAt(p.i, new THREE.Color(color || pick(SHIRTS)));
+  personBody.instanceColor.needsUpdate = true;
+  return p;
+}
+function ambientWalk(p, from) {
+  const to = pick(DESTINATIONS.filter(d => d !== from));
+  return spawnPerson({ from, to, ambient: true, onArrive: (q) => { q.inside = 3 + rand() * 9; q.next = to; } });
+}
+for (let i = 0; i < AMBIENT_PEOPLE; i++) {
+  const p = ambientWalk(null, pick(DESTINATIONS));
+  if (p) { p.seg = 1 + Math.floor(rand() * (p.path.length - 1)); const a = p.path[p.seg - 1]; p.x = a.x; p.z = a.z; }
+}
+let crossingBusy = new Set();     // crossing x values with someone on them right now
+function stepPeople(dt, t) {
+  crossingBusy = new Set();
+  for (const p of people) {
+    if (!p.active) { personBody.setMatrixAt(p.i, hiddenM); personHead.setMatrixAt(p.i, hiddenM); continue; }
+    if (p.inside > 0) {                      // inside a building: hidden, then come out somewhere new
+      p.inside -= dt;
+      personBody.setMatrixAt(p.i, hiddenM); personHead.setMatrixAt(p.i, hiddenM);
+      if (p.inside <= 0) {
+        p.active = false;
+        if (p.ambient) ambientWalk(p, p.next);
+      }
+      continue;
+    }
+    const a = p.path[p.seg - 1], b = p.path[p.seg];
+    const dx = b.x - a.x, dz = b.z - a.z, len = Math.hypot(dx, dz) || 1;
+    if (b.crossing) crossingBusy.add(a.x);
+    // wait at the kerb if a car is right at the crossing
+    let v = p.speed;
+    if (b.crossing && Math.abs(p.z) > 5 && carsNear(a.x, 0, 3.5)) v = 0;
+    const step = v * dt;
+    const rem = Math.hypot(b.x - p.x, b.z - p.z);
+    if (step >= rem) {
+      p.x = b.x; p.z = b.z; p.seg++;
+      if (p.seg >= p.path.length) {
+        if (p.onArrive) p.onArrive(p);
+        if (!(p.inside > 0)) p.active = false;   // otherwise: gone inside for a while
+        continue;
+      }
+    } else { p.x += dx / len * step; p.z += dz / len * step; }
+    const nx = -dz / len, nz = dx / len;       // keep to one side of the path
+    const bob = v > 0 ? Math.abs(Math.sin(t * 7 + p.phase)) * 0.06 : 0;
+    const m = matrixOf(p.x + nx * p.lat, bob, p.z + nz * p.lat, Math.atan2(dx, dz));
+    personBody.setMatrixAt(p.i, m); personHead.setMatrixAt(p.i, m);
+  }
+  personBody.instanceMatrix.needsUpdate = personHead.instanceMatrix.needsUpdate = true;
+}
+
+// ================================================================ traffic
+// Ambient cars loop inside the compound. Cars at the gate are the real passes and couriers
+// from the server: they queue outside the closed barrier and only enter when the guard lets
+// them in (QR scan, "Check pass" or manual open). Cars keep their distance, stop at red
+// lights and give way to people on zebra crossings.
 function arc(cx, cz, r, a0, a1, steps = 14) {
   return Array.from({ length: steps + 1 }, (_, i) => { const a = a0 + (a1 - a0) * i / steps; return [cx + Math.cos(a) * r, cz + Math.sin(a) * r]; });
 }
-const mainRoute = [
-  [-160, 1.3], [RB.x - RB.r - 1, 1.3], ...arc(RB.x, RB.z, 10.5, Math.PI - 0.12, 0.12), [CDS.x - CDS.r - 1, 1.3],
-  ...arc(CDS.x, CDS.z, 7.5, Math.PI - 0.18, -Math.PI + 0.18, 24), [RB.x + RB.r + 1, -1.3],
-  ...arc(RB.x, RB.z, 10.5, -0.12, -Math.PI + 0.12), [-160, -1.3],
-];
 const toXZ = pts => pts.map(p => [p.x, p.z]);
 const crescentLoops = crescentPts.map(pts => [...toXZ(offsetPts(pts.slice(0, -8), 1.4)), ...toXZ(offsetPts(pts.slice(0, -8), -1.4)).reverse()]);
-const ROUTES = [
-  { path: [[-36.6, -3.4], [36.6, -3.4], [36.6, -26.6], [-36.6, -26.6]], loop: true, cars: [[7, 0], [7, 0.5]] },
-  { path: [[36.6, 3.4], [-36.6, 3.4], [-36.6, 26.6], [36.6, 26.6]], loop: true, cars: [[6.5, 0.2], [6.5, 0.7]] },
-  { path: mainRoute, loop: true, cars: [[10, 0], [10, 0.22], [10, 0.45], [10, 0.7]] },
-  { path: crescentLoops[0], loop: true, cars: [[7, 0.1], [7, 0.6]] },
-  { path: crescentLoops[1], loop: true, cars: [[7, 0.35]] },
-  { path: [[-151.5, -260], [-151.5, 260]], loop: false, cars: [[16, 0.1], [16, 0.6]] },
-  { path: [[-148.5, 260], [-148.5, -260]], loop: false, cars: [[16, 0.35]] },
+const insideLoop = [
+  [-70, 1.3], [RB.x - RB.r - 1, 1.3], ...arc(RB.x, RB.z, 10.5, Math.PI - 0.12, 0.12), [CDS.x - CDS.r - 1, 1.3],
+  ...arc(CDS.x, CDS.z, 7.5, Math.PI - 0.18, -Math.PI + 0.18, 24), [RB.x + RB.r + 1, -1.3],
+  ...arc(RB.x, RB.z, 10.5, -0.12, -Math.PI + 0.12), [-70, -1.3], ...arc(-70, 0, 1.3, -Math.PI / 2, -Math.PI * 1.5, 6),
 ];
 function pathLen(p, loop) { const pts = loop ? [...p, p[0]] : p; let L = 0; for (let i = 1; i < pts.length; i++) L += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); return L; }
 function pathAt(p, d, loop) {
@@ -783,36 +1041,211 @@ function pathAt(p, d, loop) {
   }
   return [pts[0][0], pts[0][1], 0];
 }
-const movers = [];
-for (const r of ROUTES) { const len = pathLen(r.path, r.loop); for (const [speed, off] of r.cars) movers.push({ r, len, speed, d: off * len }); }
+const MAX_CARS = 48;
 const headMat = new THREE.MeshStandardMaterial({ color: 0xfffbeb, emissive: 0xfff3c4, emissiveIntensity: 0.2 });
 const tailMat = new THREE.MeshStandardMaterial({ color: 0x7f1d1d, emissive: 0xef4444, emissiveIntensity: 0.3 });
-const blank = () => movers.map(() => new THREE.Matrix4());
+const blank = () => Array.from({ length: MAX_CARS }, () => hiddenM.clone());
 const traffic = [
-  instanced(scene, carBodyGeo, carBodyMat.clone(), blank(), movers.map(() => pick(CAR_COLORS))),
+  instanced(scene, carBodyGeo, carBodyMat.clone(), blank(), Array.from({ length: MAX_CARS }, () => pick(CAR_COLORS))),
   instanced(scene, carCabinGeo, carCabinMat, blank()),
   instanced(scene, new THREE.BoxGeometry(1.5, 0.18, 0.06).translate(0, 0.7, 2.02), headMat, blank(), null, { cast: false }),
   instanced(scene, new THREE.BoxGeometry(1.5, 0.15, 0.06).translate(0, 0.75, -2.02), tailMat, blank(), null, { cast: false }),
 ];
-traffic.forEach(t => (t.frustumCulled = false));
-
-// ================================================================ street lamps
-const lampPos = [];
-for (let x = -84; x <= 80; x += 10) { lampPos.push([x, -6.9, 0]); lampPos.push([x + 5, 6.9, Math.PI]); }
-for (let x = RB.x + RB.r + 4; x <= CDS.x - CDS.r - 2; x += 10) { lampPos.push([x, -6.9, 0]); lampPos.push([x + 5, 6.9, Math.PI]); }
-for (let x = -34; x <= 34; x += 12) { lampPos.push([x, -22.8, 0]); lampPos.push([x, 22.8, Math.PI]); }
-for (const [k, pts] of crescentPts.entries()) for (let i = 6; i < pts.length - 12; i += 10) {
-  const n = offsetPts([pts[i - 1], pts[i], pts[i + 1]], (k ? 1 : -1) * 5.8)[1];
-  lampPos.push([n.x, n.z, 0]);
+traffic.forEach(m => (m.frustumCulled = false));
+const cars = [];
+function addCar(c) {
+  const used = new Set(cars.map(x => x.slot));
+  const slot = [...Array(MAX_CARS).keys()].find(i => !used.has(i));
+  if (slot === undefined) return null;
+  const car = { speed: 0, maxSpeed: 8, x: 0, z: 0, ry: 0, d: 0, loop: false, ...c, slot };
+  car.len = pathLen(car.path, car.loop);
+  if (car.color) { traffic[0].setColorAt(slot, new THREE.Color(car.color)); traffic[0].instanceColor.needsUpdate = true; }
+  cars.push(car);
+  return car;
 }
-instanced(scene, new THREE.CylinderGeometry(0.08, 0.12, 5, 6).translate(0, 2.5, 0),
-  new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.4, roughness: 0.5 }), lampPos.map(([x, z, r]) => matrixOf(x, 0, z, r)));
-const lampHeadMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, emissive: 0xffd28a, emissiveIntensity: 0 });
-instanced(scene, new THREE.BoxGeometry(0.9, 0.18, 0.4).translate(0.4, 5, 0), lampHeadMat, lampPos.map(([x, z, r]) => matrixOf(x, 0, z, r)), null, { cast: false });
-const lampPools = new THREE.InstancedMesh(new THREE.CircleGeometry(3.2, 20).rotateX(-Math.PI / 2),
-  new THREE.MeshBasicMaterial({ color: 0xffc46b, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }), lampPos.length);
-lampPos.forEach(([x, z, r], i) => lampPools.setMatrixAt(i, matrixOf(x + Math.cos(r) * 0.8, 0.08, z - Math.sin(r) * 0.8)));
-scene.add(lampPools);
+function removeCar(car) {
+  cars.splice(cars.indexOf(car), 1);
+  for (const m of traffic) m.setMatrixAt(car.slot, hiddenM);
+  if (car.tag) { scene.remove(car.tag); car.tag.material.map.dispose(); }
+}
+function setPath(car, path, loop = false) { car.path = path; car.loop = loop; car.d = 0; car.len = pathLen(path, loop); }
+// ambient traffic
+for (const [path, loop, n, speed] of [
+  [[[-36.6, -3.4], [36.6, -3.4], [36.6, -26.6], [-36.6, -26.6]], true, 2, 7],
+  [[[36.6, 3.4], [-36.6, 3.4], [-36.6, 26.6], [36.6, 26.6]], true, 2, 6.5],
+  [insideLoop, true, 4, 10],
+  [crescentLoops[0], true, 2, 7],
+  [crescentLoops[1], true, 1, 7],
+]) for (let i = 0; i < n; i++) { const c = addCar({ kind: 'ambient', path, loop, maxSpeed: speed }); c.d = c.len * i / n + rand() * 4; }
+for (const [x, from, to, n] of [[-151.5, -260, 260, 2], [-148.5, 260, -260, 1]]) for (let i = 0; i < n; i++) {
+  const c = addCar({ kind: 'highway', path: [[x, from], [x, to]], maxSpeed: 16 }); c.d = c.len * (i + 0.3) / n;
+}
+
+function carsNear(x, z, r) { return cars.some(c => Math.abs(c.x - x) < r && Math.abs(c.z - z) < 4.6 && c.speed > 2); }
+
+// --- the gate
+const SLOT_X = i => GX - 7 - i * 7.5;
+const ARRIVAL = [[-151.5, -48], [-151.5, -3], [-147, 1.3]];
+const OUT_PATH = (x, z) => [[x, z], [x - 6, -1.3], [-146, -1.3], [-148.5, -6], [-148.5, -130]];
+let entryOpenUntil = 0;
+const queueCars = new Map();      // queue id -> car
+const handled = new Set();        // queue ids already let in / turned away (server may lag a poll)
+function carTag(text) {
+  const s = label(scene, text, 0, -50, 0, 1.4, { color: '#ffffff', bg: 'rgba(15,23,42,.85)' });
+  return s;
+}
+function queueLabel(q) {
+  const who = q.kind === 'ride' ? `${q.company} ride` : q.kind === 'delivery' ? `${q.company} courier` : 'Visitor';
+  const name = q.name ? ` · ${q.name}` : '';
+  return `${who}${name} → ${q.unit}`;
+}
+function destinationPath(unit, fromX) {
+  const b = unit.split('-')[0];
+  const lane = 1.3;
+  const pts = [[fromX, lane], [GX + 4, lane]];
+  let tx;
+  if (BUILDINGS[b]) tx = BUILDINGS[b][0];
+  else tx = 150;                       // villas: head into phase 2
+  if (tx > RB.x) pts.push([RB.x - RB.r - 1, lane], ...arc(RB.x, RB.z, 10.5, Math.PI - 0.12, 0.12), [Math.min(tx, CDS.x - CDS.r - 2), lane]);
+  else pts.push([tx, lane]);
+  const [lx] = pts.at(-1);
+  pts.push([lx + 3, 3.4]);             // pull in to the kerb
+  return pts;
+}
+function enterCar(car) {
+  handled.add(car.qid);
+  entryOpenUntil = performance.now() + 6000;
+  car.state = 'enter';
+  car.maxSpeed = 9;
+  setPath(car, destinationPath(car.q.unit, car.x));
+  sfx.play('tap');
+}
+function turnAway(car) {
+  handled.add(car.qid);
+  car.state = 'leave';
+  setPath(car, OUT_PATH(car.x, car.z));
+}
+function syncQueue(queue) {
+  const ids = new Set(queue.map(q => q.id));
+  // cars whose pass vanished from the queue without an event (revoked, expired) turn around
+  for (const [id, car] of queueCars) if (!ids.has(id) && car.state === 'wait' && !handled.has(id)) { turnAway(car); queueCars.delete(id); }
+  let i = 0;
+  for (const q of queue) {
+    if (handled.has(q.id)) continue;
+    let car = queueCars.get(q.id);
+    if (!car) {
+      car = addCar({ kind: 'gate', qid: q.id, q, state: 'arrive', maxSpeed: 11, path: [...ARRIVAL, [SLOT_X(i), 1.3]],
+        color: q.kind === 'delivery' ? '#ea580c' : q.kind === 'ride' ? '#0f172a' : null });
+      if (!car) break;
+      car.tag = carTag(queueLabel(q));
+      queueCars.set(q.id, car);
+    } else if (car.state === 'wait' && Math.abs(car.x - SLOT_X(i)) > 0.5) {
+      car.state = 'arrive';
+      setPath(car, [[car.x, 1.3], [SLOT_X(i), 1.3]]);      // move up the queue
+    }
+    car.queueIndex = i++;
+  }
+}
+function frontCar() {
+  return [...queueCars.values()].filter(c => c.state === 'wait' || c.state === 'arrive').sort((a, b) => b.x - a.x)[0];
+}
+function onGateEvent(e) {
+  const qid = e.pass_id ? `p:${e.pass_id}` : e.delivery_id ? `d:${e.delivery_id}` : null;
+  if (qid) {
+    const car = queueCars.get(qid);
+    if (e.decision === 'granted') {
+      if (car) { enterCar(car); queueCars.delete(qid); }
+      else if (!handled.has(qid)) {             // page opened after the car arrived: start it at the barrier
+        handled.add(qid);
+        const c = addCar({ kind: 'gate', qid, q: { unit: e.unit }, maxSpeed: 9, path: [[SLOT_X(0), 1.3], [SLOT_X(0) + 1, 1.3]] });
+        if (c) { c.x = SLOT_X(0); enterCar(c); }
+      }
+    } else if (car) { turnAway(car); queueCars.delete(qid); sfx.play('error'); }
+    return;
+  }
+  if (e.kind === 'manual' && e.decision === 'granted') {
+    entryOpenUntil = performance.now() + 6000;
+    const car = frontCar();
+    if (car) { queueCars.delete(car.qid); enterCar(car); }
+    return;
+  }
+  if (e.decision !== 'granted' || !e.unit) return;
+  const b = e.unit.split('-')[0];
+  if (e.kind === 'club') {                      // member walks from parking P1 into the clubhouse
+    spawnPerson({ from: node(52, -9), to: clubDoor, color: '#14b8a6', onArrive: q => { q.inside = 0.01; } });
+  } else if (e.kind === 'qr') {                 // resident walks in from the gate to their building
+    const to = doors[b] || node(P2_STOPS[2], SIDE);
+    spawnPerson({ from: gateOutside, to, speed: 2.4, color: '#14b8a6', onArrive: q => { q.inside = 0.01; } });
+  }
+}
+// cars leaving the compound now and then (the exit side opens for them automatically)
+let nextExit = 12;
+function stepTraffic(dt, t) {
+  nextExit -= dt;
+  if (nextExit <= 0) {
+    nextExit = 35 + rand() * 30;
+    addCar({ kind: 'exit', state: 'leave', maxSpeed: 9, path: [[20, -1.3], ...OUT_PATH(GX + 2, -1.3).slice(1)] });
+  }
+  // traffic-light demand: a car heading towards a junction along a connector
+  for (const j of JUNCTIONS) j.sideDemand = cars.some(c => Math.abs(c.x - j.x) < 3 && Math.abs(c.z) > 4.6 && Math.abs(c.z) < 22
+    && Math.sign(-c.z) === Math.sign(Math.cos(c.ry)) && Math.abs(Math.cos(c.ry)) > 0.7);
+  stepSignals(dt);
+
+  const entryOpen = performance.now() < entryOpenUntil || cars.some(c => c.state === 'enter' && c.x < GX + 4);
+  let exitNear = false;
+  for (const c of [...cars]) {
+    // where are we heading, and is anything in the way?
+    const hx = Math.sin(c.ry), hz = Math.cos(c.ry);
+    let blocked = false;
+    for (const o of cars) {
+      if (o === c) continue;
+      const rx = o.x - c.x, rz = o.z - c.z;
+      const ahead = rx * hx + rz * hz, side = Math.abs(rx * hz - rz * hx);
+      if (ahead > 0 && ahead < 7.5 && side < 1.6) { blocked = true; break; }
+    }
+    const lx = c.x + hx * 5, lz = c.z + hz * 5;          // look-ahead point
+    // red light: about to enter a junction box from outside
+    for (const j of JUNCTIONS) {
+      const inBox = (x, z) => Math.abs(x - j.x) < 3.4 && Math.abs(z) < 4.6;
+      if (!inBox(c.x, c.z) && inBox(lx, lz)) {
+        const alongBoulevard = Math.abs(hx) > Math.abs(hz);
+        const light = PHASES[j.phase][alongBoulevard ? 0 : 1];
+        if (light !== 'G') blocked = true;
+      }
+    }
+    // zebra crossings: give way to people crossing
+    if (Math.abs(c.z) < 4.6 && Math.abs(hx) > 0.7) for (const cx of crossingBusy) {
+      const ahead = (cx - c.x) * Math.sign(hx);
+      if (ahead > 1 && ahead < 9) blocked = true;
+    }
+    if (c.z < 0 && c.x > GX - 6 && c.x < GX + 10) exitNear = true;
+
+    const want = blocked ? 0 : c.maxSpeed;
+    c.speed += (want - c.speed) * Math.min(1, dt * (blocked ? 6 : 1.5));
+    c.d += c.speed * dt;
+    if (c.loop) c.d %= c.len;
+    const [x, z, ry] = pathAt(c.path, Math.min(c.d, c.len), c.loop);
+    c.x = x; c.z = z; c.ry = ry;
+    if (!c.loop && c.d >= c.len) {
+      if (c.kind === 'highway') c.d = 0;
+      else if (c.state === 'arrive') { c.state = 'wait'; c.speed = 0; }
+      else if (c.state === 'enter') { c.state = 'parked'; c.parkedAt = t; }
+      else if (c.state === 'leave') { removeCar(c); continue; }
+    }
+    if (c.state === 'parked' && t - c.parkedAt > 5) { removeCar(c); continue; }
+    const m = matrixOf(x, 0, z, ry);
+    for (const tm of traffic) tm.setMatrixAt(c.slot, m);
+    if (c.tag) c.tag.position.set(x, 3.6, z);
+  }
+  for (const tm of traffic) tm.instanceMatrix.needsUpdate = true;
+  // barriers: entry opens for the guard's decision, exit opens for any car leaving
+  const wantOpen = [exitNear, entryOpen];
+  booms.forEach((b, i) => {
+    b.open += ((wantOpen[i] ? 1 : 0) - b.open) * Math.min(1, dt * 5);
+    b.pivot.rotation.x = -b.dir * b.open * 1.35;
+  });
+}
+function carAt(instanceId) { return cars.find(c => c.slot === instanceId); }
 
 // ================================================================ vegetation
 const blockedRects = [
@@ -833,6 +1266,11 @@ function free(x, z, pad = 1.2) {
   if (crescentSamples.some(p => Math.hypot(x - p.x, z - p.z) < 6 + pad)) return false;
   if (villaSpots.some(v => Math.hypot(x - v.x, z - v.z) < 9.5)) return false;
   if (Math.abs(z - 40) < 13 && x > 112 && x < 194) return false;       // lagoon
+  if (walkSegments.some(([x0, z0, x1, z1]) => {
+    const vx = x1 - x0, vz = z1 - z0, L = vx * vx + vz * vz || 1;
+    const k = Math.max(0, Math.min(1, ((x - x0) * vx + (z - z0) * vz) / L));
+    return Math.hypot(x - x0 - k * vx, z - z0 - k * vz) < 2.4 + pad;
+  })) return false;
   return true;
 }
 const roundTrees = [], pines = [], palms = [], bushes = [];
@@ -942,8 +1380,13 @@ setHighlight(highlight);
 
 // ================================================================ camera
 let fly = null;
+const FOCUS = params.get('focus');      // 'gate' for the security console
 function homeView() {
   const portrait = innerWidth < innerHeight;
+  if (FOCUS === 'gate') {
+    const target = new THREE.Vector3(GX - 6, 0, 2);
+    return { pos: target.clone().add(new THREE.Vector3(-26, 34, 42).multiplyScalar(portrait ? 1.5 : 1)), target };
+  }
   const u = units.get(highlight);
   const target = u ? new THREE.Vector3(u.pos.x, 0, u.villa ? u.pos.z : streetZ(u) * 0.4) : new THREE.Vector3(68, 0, 0);
   const dist = u ? (portrait ? 200 : 140) : (portrait ? 420 : 300);
@@ -969,13 +1412,14 @@ function unitView(code) {
 
 // ================================================================ picking
 const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), tip = document.getElementById('tip');
-const pickables = [...unitMeshes, hiMesh, villaHit, spotMarker, ...facilityMeshes];
+const pickables = [traffic[0], ...unitMeshes, hiMesh, villaHit, spotMarker, ...facilityMeshes];
 function hitAt(e) {
   pointerNdc(renderer.domElement, e, ndc);
   ray.setFromCamera(ndc, camera);
   const hit = ray.intersectObjects(pickables, false).find(h => h.object.visible);
   if (!hit) return null;
   if (hit.object === hiMesh) return { kind: 'unit', code: highlight };
+  if (hit.object === traffic[0]) { const car = carAt(hit.instanceId); return car ? { kind: 'car', car } : null; }
   if (hit.object === spotMarker) return { kind: 'spot', index: hit.instanceId };
   if (hit.object.userData.facility) return { kind: 'facility', ...hit.object.userData.facility };
   return { kind: 'unit', code: hit.object.userData.codes[hit.instanceId] };
@@ -987,6 +1431,11 @@ function describe(h) {
     return `Spot ${s.id} · ${lotCars.body.instanceMatrix.array[h.index * 16] !== 0 ? 'occupied' : 'free'}`;
   }
   if (h.kind === 'facility') return h.id === 'clubhouse' ? 'Clubhouse & gym · tap for memberships' : `${h.name} · tap to book`;
+  if (h.kind === 'car') {
+    const c = h.car;
+    if (c.q) return `${queueLabel(c.q)} · ${c.state === 'wait' || c.state === 'arrive' ? 'waiting at the gate' : c.state === 'enter' ? 'driving in' : c.state === 'leave' ? 'turned away' : 'parked'}`;
+    return c.kind === 'exit' ? 'Resident leaving the compound' : c.kind === 'highway' ? 'Highway traffic' : 'Resident car';
+  }
   if (h.code === highlight) return `Your home · ${h.code} — tap to open`;
   const [b, rest] = h.code.split('-');
   return b === 'V' ? `Villa ${h.code}` : `Unit ${h.code} · Building ${b}, floor ${rest.slice(0, -2)}`;
@@ -1002,7 +1451,7 @@ function showTip(text, e, ms = 0) {
 if (!IS_MOBILE) {
   renderer.domElement.addEventListener('pointermove', e => {
     const h = hitAt(e);
-    const clickable = h && ((h.kind === 'unit' && h.code === highlight) || h.kind === 'facility');
+    const clickable = h && ((h.kind === 'unit' && h.code === highlight) || h.kind === 'facility' || (h.kind === 'car' && h.car.qid));
     renderer.domElement.style.cursor = clickable ? 'pointer' : 'grab';
     showTip(describe(h), e);
   });
@@ -1011,7 +1460,11 @@ renderer.domElement.addEventListener('pointerdown', () => { controls.autoRotate 
 onTap(renderer.domElement, e => {
   const h = hitAt(e);
   if (!h) return;
-  if (h.kind === 'facility') {
+  if (h.kind === 'car') {
+    showTip(describe(h), e, 2200);
+    sfx.play('tap');
+    if (h.car.qid) send({ type: 'car_tap', id: h.car.qid, state: h.car.state, ...h.car.q });
+  } else if (h.kind === 'facility') {
     sfx.play('tap');
     showTip(`Opening ${h.name}…`, e, 900);
     send({ type: 'open_facility', id: h.id });
@@ -1039,8 +1492,7 @@ function setNight(on) {
   sun.color.set(on ? 0x9db4ff : 0xfff1dc);
   hemi.intensity = on ? 0.35 : 1.1;
   hemi.color.set(on ? 0x6d83b5 : 0xdbeafe);
-  lampHeadMat.emissiveIntensity = on ? 3 : 0;
-  lampPools.material.opacity = on ? 0.35 : 0;
+  lampPools.material.opacity = on ? 0.6 : 0;   // per-lamp brightness follows activity (stepLamps)
   headMat.emissiveIntensity = on ? 3 : 0.2;
   tailMat.emissiveIntensity = on ? 2 : 0.3;
   for (const m of facadeMats) m.emissiveIntensity = on ? 1.1 : 0;
@@ -1081,12 +1533,12 @@ function setAlerts(list) {
 }
 
 // ================================================================ messages from Flutter
-let gateOpenUntil = 0;
 addEventListener('message', e => {
   const msg = e.data || {};
   if (msg.type === 'parking') setParking(msg.spots || []);
   if (msg.type === 'highlight') setHighlight(msg.unit);
-  if (msg.type === 'gate') gateOpenUntil = performance.now() + 4500;
+  // events first: a pass that left the queue because it was admitted must drive in, not turn around
+  if (msg.type === 'gate_live') { (msg.events || []).forEach(onGateEvent); syncQueue(msg.queue || []); }
   if (msg.type === 'reset_view') { const v = homeView(); flyTo(v.pos, v.target, 900, () => (controls.autoRotate = true)); }
   if (msg.type === 'night') setNight(!!msg.value);
   if (msg.type === 'alerts') setAlerts(msg.alerts || []);
@@ -1103,22 +1555,12 @@ resize();
 { const v = homeView(); camera.position.copy(v.pos); controls.target.copy(v.target); }
 
 const dummy = new THREE.Object3D();
-const tmpM = new THREE.Matrix4();
 startLoop(renderer, (t, dt) => {
-  let carAtGate = false;
-  movers.forEach((m, i) => {
-    m.d = (m.d + m.speed * dt) % m.len;
-    const [x, z, ry] = pathAt(m.r.path, m.d, m.r.loop);
-    tmpM.copy(matrixOf(x, 0, z, ry));
-    for (const tm of traffic) tm.setMatrixAt(i, tmpM);
-    if (Math.abs(z) < 2 && x > GX - 6 && x < GX + 6) carAtGate = true;
-  });
-  for (const tm of traffic) tm.instanceMatrix.needsUpdate = true;
-  const wantOpen = carAtGate || performance.now() < gateOpenUntil;
-  for (const b of booms) {
-    b.open += ((wantOpen ? 1 : 0) - b.open) * Math.min(1, dt * 6);
-    b.pivot.rotation.x = -b.dir * b.open * 1.35;
-  }
+  stepTraffic(dt, t);
+  stepPeople(dt, t);
+  const agents = cars.map(c => [c.x, c.z]);
+  for (const p of people) if (p.active && !(p.inside > 0)) agents.push([p.x, p.z]);
+  stepLamps(dt, agents);
   for (let i = 0; i < spray.length; i++) {
     const s = spray[i], k = (t * 0.8 + s.o) % 1, [fx, fz, fy] = fountains[i % 2];
     const y = i % 2 ? 7.2 + Math.sin(k * Math.PI) * 1.2 : 2 + Math.sin(k * Math.PI) * 1.6;
@@ -1145,8 +1587,11 @@ startLoop(renderer, (t, dt) => {
   sun.position.copy(controls.target).add(SUN_OFFSET);
   renderer.render(scene, camera);
 });
+window.__look = (x, z, dist = 60) => { const t = new THREE.Vector3(x, 0, z); flyTo(t.clone().add(new THREE.Vector3(-0.5, 0.65, 0.75).normalize().multiplyScalar(dist)), t, 10); };
 window.__stats = () => ({ calls: renderer.info.render.calls, triangles: renderer.info.render.triangles,
-  apartments: [...units.values()].filter(u => !u.villa).length, villas: villaSpots.length });
+  apartments: [...units.values()].filter(u => !u.villa).length, villas: villaSpots.length,
+  cars: cars.length, people: people.filter(p => p.active).length, queue: queueCars.size,
+  signals: JUNCTIONS.map(j => j.phase), graphNodes: graph.size });
 // Test hook: where a unit / facility currently appears on screen (CSS pixels).
 window.__screenOf = (code, dz = 0) => {
   const p = units.has(code) ? units.get(code).pos.clone() : facilityMeshes.find(m => m.userData.facility.id === code).position.clone();

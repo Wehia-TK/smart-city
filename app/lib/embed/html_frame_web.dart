@@ -29,7 +29,12 @@ class HtmlFrame extends StatefulWidget {
   State<HtmlFrame> createState() => _HtmlFrameState();
 }
 
-class _HtmlFrameState extends State<HtmlFrame> {
+class _HtmlFrameState extends State<HtmlFrame> with AutomaticKeepAliveClientMixin {
+  // Lists drop off-screen children; keep the embedded page (3D scene, scanner) alive instead
+  // of reloading it every time it scrolls out of view.
+  @override
+  bool get wantKeepAlive => true;
+
   static int _next = 0;
   late final String _fid = 'f${_next++}';
   late final String _viewType = 'html-frame-$_fid';
@@ -94,5 +99,8 @@ class _HtmlFrameState extends State<HtmlFrame> {
   }
 
   @override
-  Widget build(BuildContext context) => HtmlElementView(viewType: _viewType);
+  Widget build(BuildContext context) {
+    super.build(context);
+    return HtmlElementView(viewType: _viewType);
+  }
 }

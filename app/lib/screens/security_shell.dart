@@ -6,6 +6,7 @@ import '../sfx.dart';
 import '../ui.dart';
 import '../widgets/community.dart';
 import '../widgets/compound_map.dart';
+import '../widgets/gate_car_sheet.dart';
 import '../widgets/gate_log.dart';
 import '../widgets/live_cards.dart';
 
@@ -97,7 +98,6 @@ class _GatePageState extends State<_GatePage> {
     final granted = res['decision'] == 'granted';
     sfx(granted ? 'granted' : 'denied');
     _scanner.send({'type': 'status', 'text': granted ? 'Access granted' : 'Access denied: ${res['reason']}'});
-    if (granted && _location == 'gate') _map.send({'type': 'gate'});
   }
 
   Future<void> _openManually() async {
@@ -105,7 +105,6 @@ class _GatePageState extends State<_GatePage> {
     if (res != null && mounted) {
       sfx('granted');
       setState(() => _last = res as Map);
-      _map.send({'type': 'gate'});
     }
   }
 
@@ -153,7 +152,22 @@ class _GatePageState extends State<_GatePage> {
         ),
       ),
       const SizedBox(height: 12),
-      Card(clipBehavior: Clip.antiAlias, child: SizedBox(height: 240, child: CompoundMap(controller: _map, active: widget.active))),
+      Card(
+        clipBehavior: Clip.antiAlias,
+        child: SizedBox(
+          height: 300,
+          child: CompoundMap(
+            controller: _map,
+            active: widget.active,
+            focusGate: true,
+            onCarTap: (car) => showGateCarSheet(context, car, onCheck: _check, onOpenGate: _openManually),
+          ),
+        ),
+      ),
+      const Padding(
+        padding: EdgeInsets.only(top: 6),
+        child: Text('Live gate: tap a waiting car to see its pass', style: TextStyle(fontSize: 12, color: Color(0xFF667085))),
+      ),
     ]);
 
     return ListView(padding: const EdgeInsets.all(16), children: [
