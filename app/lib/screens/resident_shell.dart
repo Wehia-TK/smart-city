@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../api.dart';
+import '../deliveries.dart';
 import '../sfx.dart';
 import '../ui.dart';
 import 'resident/access_hub.dart';
@@ -46,21 +47,37 @@ class _ResidentShellState extends State<ResidentShell> {
   Future<void> _checkDeliveries() async {
     try {
       final list = List<Map<String, dynamic>>.from(await api.get('/api/deliveries') as List);
-      final pending = list.where((d) => d['status'] == 'pending').toList();
       if (!mounted) return;
+      // Answered elsewhere (another household member) while our popup is open: close it.
+      final open = _dialogFor;
+      if (open != null && list.any((d) => d['id'] == open && d['status'] != 'pending')) _closeDialog();
+      final pending = list.where(Deliveries.isPending).toList();
       setState(() => _pending = pending.length);
       for (final d in pending) {
-        if (_prompted.add(d['id'] as String)) await _promptDelivery(d);
+        if (_dialogFor == null && _prompted.add(d['id'] as String)) await _promptDelivery(d);
       }
     } catch (_) {}
   }
 
+  String? _dialogFor;
+  BuildContext? _dialogContext;
+
+  void _closeDialog() {
+    final ctx = _dialogContext;
+    _dialogFor = null;
+    _dialogContext = null;
+    if (ctx != null && ctx.mounted) Navigator.pop(ctx);
+  }
+
   Future<void> _promptDelivery(Map<String, dynamic> d) async {
     sfx('notify');
+    _dialogFor = d['id'] as String;
     final approve = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
-      builder: (_) => AlertDialog(
+      builder: (dialogContext) {
+        _dialogContext = dialogContext;
+        return AlertDialog(
         icon: const IconBadge(Icons.delivery_dining_rounded, color: amber, size: 52),
         title: Text('${d['company']} delivery at the gate'),
         content: Text(
@@ -73,19 +90,18 @@ class _ResidentShellState extends State<ResidentShell> {
         ),
         actionsAlignment: MainAxisAlignment.center,
         actions: [
-          OutlinedButton(onPressed: () => Navigator.pop(context, false), child: const Text('Reject')),
-          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Let them in')),
+          OutlinedButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Reject')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Let them in')),
         ],
-      ),
+      );
+      },
     );
+    _dialogFor = null;
+    _dialogContext = null;
     if (approve == null || !mounted) return;
-    final res = await guard(context, () => api.post('/api/deliveries/${d['id']}/respond', {'approve': approve}));
-    if (res != null && mounted) {
-      _accessSection.value = 1;
-      sfx(approve ? 'granted' : 'tap');
-      toast(context, approve ? 'Gate opened for the courier' : 'Delivery rejected');
-      _checkDeliveries();
-    }
+    _accessSection.value = 1;                        // show the list, which reflects the answer instantly
+    await Deliveries.respond(context, d, approve);
+    if (mounted) _checkDeliveries();
   }
 
   void _go(int i) => setState(() => _tab = i);
