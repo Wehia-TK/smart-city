@@ -1,6 +1,7 @@
 # Smart Compound: Hardware per Module (Bill of Materials, Egypt)
 
 > Prices are in EGP. They were checked on **2026-10-16** at two Egyptian shops that list prices online:
+>
 > - **M** = [Makers Electronics](https://makerselectronics.com) (Alexandria, ships across Egypt)
 > - **F** = [Future Electronics Egypt](https://store.fut-electronics.com) (Abbassia, Cairo)
 >
@@ -153,6 +154,7 @@ Software only: a schedule plus reminders. **0 EGP.**
 | **Budget to plan for** | **≈ 6,200 EGP** |
 
 **Ways to spend less:**
+
 - Street and traffic lights on one ESP32: −260
 - DHT11 instead of DHT22: −240
 - Keep the laptop webcam instead of an ESP32-CAM: the ESP32-CAM isn't included in the total anyway
@@ -162,6 +164,7 @@ Software only: a schedule plus reminders. **0 EGP.**
 **Cloud cost is zero at demo scale.** Azure IoT Hub F1 (8,000 messages a day) and AI Vision F0 are free tiers. App Service B1 and PostgreSQL B1ms come out of the student credit ([system-design.md](system-design.md) §11).
 
 **Buying tips:**
+
 - Both shops sell the same ESP32 30-pin board (260–280). Order everything from one shop to pay delivery once.
 - Future Electronics is next to Ain Shams Engineering in Abbassia, so you can pick up in person.
 - Test every ESP32 and HC-SR04 the day it arrives. These are the parts most likely to be dead on arrival.
