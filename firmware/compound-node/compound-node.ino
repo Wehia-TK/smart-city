@@ -152,6 +152,14 @@ void setup() {
   lotP1.begin(PIN_BARRIER_P1, "barrier-P1");
   lotP2.begin(PIN_BARRIER_P2, "barrier-P2");
   WiFi.mode(WIFI_STA);
+  // List the networks this board can see. If yours is missing, the name is wrong or the network is
+  // 5 GHz only (the ESP32 only does 2.4 GHz).
+  int found = WiFi.scanNetworks();
+  Serial.printf("[wifi] %d networks visible:\n", found);
+  for (int i = 0; i < found; i++) {
+    Serial.printf("  \"%s\"  ch %d  %d dBm\n", WiFi.SSID(i).c_str(), WiFi.channel(i), WiFi.RSSI(i));
+  }
+  WiFi.scanDelete();
   WiFi.onEvent(onWifiEvent);
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
   lastWifiTry = millis();
