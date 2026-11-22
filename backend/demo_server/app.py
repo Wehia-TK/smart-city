@@ -390,13 +390,34 @@ def gate_scan():
     with lock:
         location = body.get("location")
         if location == "clubhouse":
-            result = _clubhouse_checkin(token)
+            result, barrier_at = _clubhouse_checkin(token), None
         elif location in LOTS:
-            result = _lot_gate(token, location)
+            result, barrier_at = _lot_gate(token, location), location
         else:
-            result = _decide(token)
+            result, barrier_at = _decide(token), "gate"
         commit()
+    if barrier_at and result["decision"] == "granted":
+        result = {**result, "barrier": queue_barrier_open(barrier_at)}   # copy: the gate log stays as it was
     return jsonify(result)
+
+
+BARRIER_HOLD_S = 5
+
+
+def queue_barrier_open(location):
+    """Tell the ESP32 that owns this barrier to lift it. Returns "queued" if the node polled
+    recently, else "offline" (the command is still queued and expires on its own). Never raises:
+    a dead node or Redis must not break a scan."""
+    try:
+        target = f"barrier-{location}"
+        device = devices.device_for_target(target)
+        if not device:
+            return "offline"
+        online = devices.is_online(transport, device)
+        transport.send_command(device, target, "open", hold_s=BARRIER_HOLD_S)
+        return "queued" if online else "offline"
+    except Exception:
+        return "offline"
 
 
 def require_device(fn):
