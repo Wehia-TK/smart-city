@@ -103,3 +103,14 @@ def test_device_for_target():
         assert devices.device_for_target(module) == "gate-node-01"
     assert devices.device_for_target("barrier-P9") is None
     assert devices.device_for_target("barrier-clubhouse") is None
+
+
+def test_device_key_tolerates_pasted_whitespace_and_quotes():
+    assert devices.device_key("gate-node-01", {"SC_DEVICE_KEYS": " gate-node-01 = k1 \n"}) == "k1"
+    assert devices.device_key("gate-node-01", {"SC_DEVICE_KEYS": '"gate-node-01=k1"'}) == "k1"
+    assert devices.device_key("x", {"SC_DEVICE_KEYS": "gate-node-01=k1, x=k2\r\n"}) == "k2"
+
+
+def test_configured_devices_lists_ids_only():
+    assert devices.configured_devices({"SC_DEVICE_KEYS": "gate-node-01=k1, x=k2"}) == ["gate-node-01", "x"]
+    assert devices.configured_devices({}) == []

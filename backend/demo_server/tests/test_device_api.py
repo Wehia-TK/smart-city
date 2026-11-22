@@ -60,3 +60,11 @@ def test_poll_does_not_reload_db(client, monkeypatch):
     assert client.get(f"/api/device/{DEV}/poll", headers=KEY).status_code == 200
     # writes always reload, so the ack route must skip it too
     assert client.post(f"/api/device/{DEV}/ack", json={"command_id": "x", "ok": True}, headers=KEY).status_code == 200
+
+
+def test_health_reports_how_many_devices_have_keys(client, monkeypatch):
+    monkeypatch.delenv("SC_DEVICE_KEYS", raising=False)
+    assert client.get("/api/health").get_json()["devices_configured"] == 0
+    monkeypatch.setenv("SC_DEVICE_KEYS", "gate-node-01=k1")
+    body = client.get("/api/health").get_json()
+    assert body["devices_configured"] == 1 and "k1" not in str(body)

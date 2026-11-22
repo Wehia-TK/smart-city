@@ -273,7 +273,8 @@ def health():
     # "ephemeral" = Vercel without Upstash: every instance keeps its own copy of the data,
     # so changes can appear and disappear between requests.
     storage = "redis" if REDIS_URL else ("ephemeral" if DATA_FILE.startswith("/tmp") else "file")
-    return jsonify(ok=True, storage=storage, store_error=STORE_ERROR)
+    return jsonify(ok=True, storage=storage, store_error=STORE_ERROR,
+                   devices_configured=len(devices.configured_devices()))
 
 
 @app.get("/api/me")

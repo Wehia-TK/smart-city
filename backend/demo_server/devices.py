@@ -103,14 +103,32 @@ def is_online(transport, device, clock=time.time):
     return seen is not None and clock() - seen <= ONLINE_WINDOW_S
 
 
+def _parse_keys(configured):
+    """SC_DEVICE_KEYS="id=key,id2=key2" -> {"id": "key", ...}. Tolerates what a pasted env value
+    often carries: spaces, a trailing line break, or quotes around the whole value."""
+    configured = configured.strip().strip("\"'").strip()
+    pairs = {}
+    for part in configured.split(","):
+        if "=" in part:
+            device, key = part.split("=", 1)
+            device, key = device.strip().strip("\"'"), key.strip().strip("\"'")
+            if device and key:
+                pairs[device] = key
+    return pairs
+
+
+def configured_devices(env=os.environ):
+    """Device ids that have a key set (ids only, never the keys)."""
+    return list(_parse_keys(env.get("SC_DEVICE_KEYS", "")))
+
+
 def device_key(device_id, env=os.environ):
-    """Shared secret for a node, from SC_DEVICE_KEYS="id=key,id2=key2". The demo key applies only
-    off Vercel and only when no keys are configured at all."""
-    configured = env.get("SC_DEVICE_KEYS", "")
-    pairs = dict(p.split("=", 1) for p in configured.split(",") if "=" in p)
+    """Shared secret for a node, from SC_DEVICE_KEYS. The demo key applies only off Vercel and
+    only when no keys are configured at all."""
+    pairs = _parse_keys(env.get("SC_DEVICE_KEYS", ""))
     if device_id in pairs:
         return pairs[device_id]
-    if not configured and "VERCEL" not in env and device_id == DEFAULT_DEVICE:
+    if not pairs and "VERCEL" not in env and device_id == DEFAULT_DEVICE:
         return DEMO_DEVICE_KEY
     return None
 
