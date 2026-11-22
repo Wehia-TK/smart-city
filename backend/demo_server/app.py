@@ -18,6 +18,7 @@ import json
 import math
 import os
 import random
+import sys
 import threading
 import time
 import urllib.request
@@ -92,7 +93,31 @@ def save(data):
     os.replace(tmp, DATA_FILE)
 
 
-DB = load()
+STORE_ERROR = None   # last storage failure, shown by /api/health; None when the store is fine
+
+
+def store_failed(exc):
+    """Remember a storage failure and log it (Vercel shows stderr in the function logs)."""
+    global STORE_ERROR
+    code = getattr(exc, "code", "")
+    STORE_ERROR = f"{type(exc).__name__}{f' {code}' if code else ''}"
+    print(f"[store] {STORE_ERROR}: {str(exc)[:120]}", file=sys.stderr)
+
+
+def safe_load(fallback):
+    """load(), but a Redis outage or a wrong URL/token must not take the whole app down: keep
+    serving `fallback` (the data already in memory) and report the problem on /api/health."""
+    global STORE_ERROR
+    try:
+        data = load()
+        STORE_ERROR = None
+        return data
+    except Exception as exc:
+        store_failed(exc)
+        return fallback
+
+
+DB = safe_load(None) or seed_data()
 _loaded_at = time.time()
 transport = devices.make_transport(redis if REDIS_URL else None)   # ESP32 command channel, outside the DB blob
 
@@ -106,7 +131,7 @@ def refresh_shared_state():
         return   # device polls use their own keys; reloading the whole blob per poll is slow and costly
     if request.method != "GET" or time.time() - _loaded_at > RELOAD_EVERY:
         with lock:
-            DB = load()
+            DB = safe_load(DB)
             _loaded_at = time.time()
 
 
@@ -115,7 +140,10 @@ def now():
 
 
 def commit():
-    save(DB)
+    try:
+        save(DB)
+    except Exception as exc:   # keep the change in memory; /api/health shows the store problem
+        store_failed(exc)
 
 
 def user_by_id(uid):
@@ -245,7 +273,7 @@ def health():
     # "ephemeral" = Vercel without Upstash: every instance keeps its own copy of the data,
     # so changes can appear and disappear between requests.
     storage = "redis" if REDIS_URL else ("ephemeral" if DATA_FILE.startswith("/tmp") else "file")
-    return jsonify(ok=True, storage=storage)
+    return jsonify(ok=True, storage=storage, store_error=STORE_ERROR)
 
 
 @app.get("/api/me")
