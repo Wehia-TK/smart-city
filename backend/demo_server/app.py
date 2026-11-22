@@ -627,7 +627,7 @@ def gate_manual():
     with lock:
         ev = log_gate("granted", reason, g.user["name"], kind="manual")
         commit()
-    return jsonify(ev)
+    return jsonify({**ev, "barrier": queue_barrier_open("gate")})
 
 
 # --------------------------------------------------------------------------- deliveries
@@ -676,7 +676,7 @@ def delivery_respond(did):
                  f"Delivery {'approved' if approve else 'rejected'} by {g.user['name']}",
                  subject, d["unit"], kind="delivery", delivery_id=d["id"])
         commit()
-    return jsonify(d)
+    return jsonify({**d, "barrier": queue_barrier_open("gate")} if approve else d)
 
 
 # --------------------------------------------------------------------------- unit control

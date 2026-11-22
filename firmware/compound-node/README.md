@@ -44,7 +44,8 @@ After a granted scan the matching arm lifts, stays up 5 s, and lowers. Denied sc
 - Laptop: `SERVER_URL` is `http://<laptop-ip>:5000`. The default device key `demo-device-key` works.
 - Hosted: use an `https://` URL, set `SC_DEVICE_KEYS=gate-node-01=<long random key>` on the server, and put the same key in `config.h`. Paste the server's root certificate into `ROOT_CA`. `ALLOW_INSECURE_TLS` skips certificate checks and is a demo-only shortcut.
 - **Cost:** one poll per second is about 86,000 requests a day for this node. That may exceed free tiers (limits not checked). Measure on the hosted setup, then raise `POLL_INTERVAL_MS` or move to IoT Hub. Polling also adds up to one interval of delay between the scan and the arm lifting.
-- A slow poll (up to `HTTP_TIMEOUT_MS`) can delay lowering an arm by about that long.
+- **Hosted app: this can take the whole app down.** The command queue lives in the same Upstash Redis database as the app's data, and each poll is two Redis commands (about 172,000 a day at 1 s). If the free-tier command limit runs out, logins and scans fail too, not just the barrier. For the hosted app, set `POLL_INTERVAL_MS` to 2000 or more, check the current Upstash limit first, and consider a separate Upstash database for devices.
+- Networking runs in its own task, so a slow or unreachable server cannot delay lowering an arm: `loop()` only handles barriers and never waits on the network.
 
 ## Adding a module
 

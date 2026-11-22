@@ -132,3 +132,31 @@ def test_transport_error_does_not_break_scan(client, monkeypatch):
     monkeypatch.setattr(server.transport, "send_command", broken)
     result = scan(client, reservation_token(client, "P1"), "P1")
     assert result["decision"] == "granted" and result["barrier"] == "offline"
+
+
+def test_manual_gate_open_queues_barrier_gate(client):
+    server.transport.touch(DEV)
+    res = client.post("/api/gate/open", json={"reason": "Ambulance"}, headers=login(client, "gate@demo.sc"))
+    assert res.status_code == 200 and res.get_json()["barrier"] == "queued"
+    assert [(c["target"], c["action"]) for c in commands()] == [("barrier-gate", "open")]
+
+
+def _delivery(client):
+    guard = login(client, "gate@demo.sc")
+    return client.post("/api/deliveries", json={"unit": "C-302", "company": "Talabat"}, headers=guard).get_json()["id"]
+
+
+def test_approved_delivery_queues_barrier_gate(client):
+    server.transport.touch(DEV)
+    did = _delivery(client)
+    res = client.post(f"/api/deliveries/{did}/respond", json={"approve": True}, headers=login(client, "omar@demo.sc"))
+    assert res.status_code == 200 and res.get_json()["barrier"] == "queued"
+    assert [c["target"] for c in commands()] == ["barrier-gate"]
+
+
+def test_rejected_delivery_queues_nothing(client):
+    server.transport.touch(DEV)
+    did = _delivery(client)
+    res = client.post(f"/api/deliveries/{did}/respond", json={"approve": False}, headers=login(client, "omar@demo.sc"))
+    assert res.status_code == 200 and "barrier" not in res.get_json()
+    assert commands() == []

@@ -5,6 +5,9 @@
 // reports back (POST .../ack). It only ever makes outbound calls, so it works from any WiFi,
 // against the laptop demo server or the hosted app.
 //
+// Networking runs in its own task on core 0 and hands commands to loop() through a queue, so a
+// slow or dead server can never stop loop() from lowering a barrier on time.
+//
 // Adding a module later (lights, sensors): give it a header like barrier.h with handles(),
 // update() and a command method, then add it to runCommand() and loop().
 
@@ -23,6 +26,20 @@ WiFiClient plainClient;
 WiFiClientSecure secureClient;
 HTTPClient http;
 
+// Hand-offs between the network task and loop(). Fixed-size, so they can go through a FreeRTOS queue.
+struct Command {
+  char id[16];
+  char target[24];
+  char action[8];
+  uint32_t holdMs;
+};
+struct AckItem {
+  char id[16];
+  bool ok;
+};
+QueueHandle_t commandQueue;
+QueueHandle_t ackQueue;
+
 unsigned long lastPollAt = 0;
 unsigned long lastWifiTry = 0;
 
@@ -40,6 +57,7 @@ int request(const char* method, const String& path, const String& body, String& 
     http.begin(plainClient, url);
   }
   http.setReuse(true);   // keep the connection open between polls: avoids a TLS handshake every second
+  http.setConnectTimeout(HTTP_TIMEOUT_MS);
   http.setTimeout(HTTP_TIMEOUT_MS);
   http.addHeader("X-Device-Key", DEVICE_KEY);
   int status;
@@ -66,16 +84,17 @@ bool runCommand(const char* target, const char* action, uint32_t holdMs) {
   return false;
 }
 
-void ack(const char* id, bool ok) {
+void sendAck(const AckItem& item) {
   JsonDocument doc;
-  doc["command_id"] = id;
-  doc["ok"] = ok;
+  doc["command_id"] = item.id;
+  doc["ok"] = item.ok;
   String body, response;
   serializeJson(doc, body);
   int status = request("POST", String("/api/device/") + DEVICE_ID + "/ack", body, response);
-  Serial.printf("[ack] %s ok=%d -> http %d\n", id, ok, status);
+  Serial.printf("[ack] %s ok=%d -> http %d\n", item.id, item.ok, status);
 }
 
+// Runs in the network task. Only queues commands: it never touches a barrier.
 void pollOnce() {
   String response;
   int status = request("GET", String("/api/device/") + DEVICE_ID + "/poll", "", response);
@@ -89,13 +108,26 @@ void pollOnce() {
     return;
   }
   for (JsonObject cmd : doc["commands"].as<JsonArray>()) {
-    const char* id = cmd["id"] | "";
-    const char* target = cmd["target"] | "";
-    const char* action = cmd["action"] | "";
-    uint32_t holdMs = (uint32_t)(cmd["hold_s"] | 5) * 1000UL;
-    bool ok = runCommand(target, action, holdMs);   // act first, report after
-    Serial.printf("[cmd] %s %s %lu ms -> %s\n", target, action, (unsigned long)holdMs, ok ? "done" : "ignored");
-    ack(id, ok);
+    Command c = {};
+    strlcpy(c.id, cmd["id"] | "", sizeof(c.id));
+    strlcpy(c.target, cmd["target"] | "", sizeof(c.target));
+    strlcpy(c.action, cmd["action"] | "", sizeof(c.action));
+    c.holdMs = (uint32_t)(cmd["hold_s"] | 5) * 1000UL;
+    if (xQueueSend(commandQueue, &c, 0) != pdTRUE) Serial.println("[poll] command queue full, dropped");
+  }
+}
+
+void networkTask(void*) {
+  for (;;) {
+    if (WiFi.status() == WL_CONNECTED) {
+      AckItem item;
+      while (xQueueReceive(ackQueue, &item, 0) == pdTRUE) sendAck(item);   // acks first
+      if (millis() - lastPollAt >= POLL_INTERVAL_MS) {
+        lastPollAt = millis();
+        pollOnce();
+      }
+    }
+    vTaskDelay(pdMS_TO_TICKS(20));
   }
 }
 
@@ -110,22 +142,28 @@ void setup() {
   WiFi.mode(WIFI_STA);
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
   Serial.printf("[wifi] connecting to %s\n", WIFI_SSID);
+
+  commandQueue = xQueueCreate(8, sizeof(Command));
+  ackQueue = xQueueCreate(8, sizeof(AckItem));
+  xTaskCreatePinnedToCore(networkTask, "network", 8192, nullptr, 1, nullptr, 0);
 }
 
 void loop() {
-  for (Barrier* b : barriers) b->update();   // closes barriers on time, whatever the network is doing
+  for (Barrier* b : barriers) b->update();   // never blocks: arms lower on time whatever the network does
 
-  if (WiFi.status() != WL_CONNECTED) {
-    if (millis() - lastWifiTry > 5000) {
-      lastWifiTry = millis();
-      Serial.println("[wifi] not connected, retrying");
-      WiFi.reconnect();
-    }
-    return;   // barriers stay closed and nothing is polled until WiFi is back
+  Command c;
+  while (xQueueReceive(commandQueue, &c, 0) == pdTRUE) {
+    bool ok = runCommand(c.target, c.action, c.holdMs);   // act first, report after
+    Serial.printf("[cmd] %s %s %lu ms -> %s\n", c.target, c.action, (unsigned long)c.holdMs, ok ? "done" : "ignored");
+    AckItem item = {};
+    strlcpy(item.id, c.id, sizeof(item.id));
+    item.ok = ok;
+    xQueueSend(ackQueue, &item, 0);
   }
 
-  if (millis() - lastPollAt >= POLL_INTERVAL_MS) {
-    lastPollAt = millis();
-    pollOnce();
+  if (WiFi.status() != WL_CONNECTED && millis() - lastWifiTry > 5000) {
+    lastWifiTry = millis();
+    Serial.println("[wifi] not connected, retrying");
+    WiFi.reconnect();   // arms stay closed and nothing is polled until WiFi is back
   }
 }

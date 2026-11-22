@@ -11,7 +11,7 @@
 #define DEVICE_ID "gate-node-01"
 #define DEVICE_KEY "demo-device-key"   // hosted app: the value set in SC_DEVICE_KEYS
 
-#define POLL_INTERVAL_MS 1000   // each poll is one request; see README for the cloud cost
+#define POLL_INTERVAL_MS 1000   // laptop demo. Hosted app: use 2000 or more, polls use the app's shared Redis quota (see README)
 #define HTTP_TIMEOUT_MS 2000    // a TLS handshake can take longer: raise this for https if polls time out
 
 // HTTPS: paste the server's root certificate (PEM) between the quotes below. Only if you cannot,
