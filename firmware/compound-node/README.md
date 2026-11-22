@@ -2,7 +2,7 @@
 
 One ESP32 that opens the **main gate**, **lot P1** and **lot P2** barriers when a QR is scanned in the app. Design: `docs/superpowers/specs/2026-11-22-esp32-parking-barrier-design.md`.
 
-> **Status: compiles, not run on a board yet.** Built with arduino-cli for ESP32 Dev Module (no errors or warnings shown). The first bench run (wiring, WiFi, a real scan) is still to do.
+> **Status: flashed and run on a board.** On core 3.3.13 the node joined WiFi and polled the hosted app over HTTPS with the pinned root certificate. A full scan-to-servo run is still to do: the test board sat at -96 dBm from the router and kept losing the network.
 
 ## Setup (Arduino IDE)
 
@@ -13,7 +13,7 @@ One ESP32 that opens the **main gate**, **lot P1** and **lot P2** barriers when 
 
 | Library | Version that worked |
 |---|---|
-| ESP32 board package (esp32:esp32) | 4.0.0 |
+| ESP32 board package (esp32:esp32) | 3.3.13 (4.0.0 found no WiFi networks at all on our ESP32-D0WD board, so stay on 3.3.x) |
 | ESP32Servo | 3.2.1 |
 | ArduinoJson | 7.4.3 |
 
@@ -50,3 +50,12 @@ After a granted scan the matching arm lifts, stays up 5 s, and lowers. Denied sc
 ## Adding a module
 
 Write a header like `barrier.h` with `handles(target)`, `update()` and a command method, register its target name in `DEVICES` in `backend/demo_server/seed.py`, and call it from `runCommand()` and `loop()`.
+
+## Troubleshooting WiFi
+
+The serial log lists every network the board can see at boot, then logs each disconnect with a reason code.
+
+- **`0 networks visible`**: try ESP32 core 3.3.x. Core 4.0.0 saw nothing on our board while 3.3.13 did.
+- **Your network listed at -85 dBm or weaker**: too far. The board connects sometimes, then drops. Move it closer, or run a 2.4 GHz hotspot next to it (a phone with "Maximize Compatibility" on, or Windows Mobile hotspot on the 2.4 GHz band).
+- **reason 201**: network not found (wrong name, 5 GHz only, or out of range). **reason 2 / 4 / 15**: weak signal or wrong password. **reason 36**: the board dropping its own attempt before a retry; ignore it.
+- **`[poll] failed, http -1` / `-11`**: connection or read failure. For the hosted app set `HTTP_TIMEOUT_MS` to 10000: a cold Vercel function can take several seconds to answer.
