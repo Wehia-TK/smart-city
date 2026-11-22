@@ -131,6 +131,18 @@ void networkTask(void*) {
   }
 }
 
+// Log why WiFi drops: reason 201 = network not found (wrong name, or 5 GHz only), 202/15/2 = wrong
+// password or handshake failed, 205 = connection failed.
+void onWifiEvent(WiFiEvent_t event, WiFiEventInfo_t info) {
+  if (event == ARDUINO_EVENT_WIFI_STA_DISCONNECTED) {
+    Serial.printf("[wifi] disconnected, reason %d\n", info.wifi_sta_disconnected.reason);
+  } else if (event == ARDUINO_EVENT_WIFI_STA_GOT_IP) {
+    Serial.printf("[wifi] connected, IP %s\n", WiFi.localIP().toString().c_str());
+  }
+}
+
+constexpr unsigned long WIFI_RETRY_MS = 20000;   // give a connection attempt this long before starting over
+
 void setup() {
   Serial.begin(115200);
   ESP32PWM::allocateTimer(0);
@@ -140,7 +152,9 @@ void setup() {
   lotP1.begin(PIN_BARRIER_P1, "barrier-P1");
   lotP2.begin(PIN_BARRIER_P2, "barrier-P2");
   WiFi.mode(WIFI_STA);
+  WiFi.onEvent(onWifiEvent);
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+  lastWifiTry = millis();
   Serial.printf("[wifi] connecting to %s\n", WIFI_SSID);
 
   commandQueue = xQueueCreate(8, sizeof(Command));
@@ -161,9 +175,10 @@ void loop() {
     xQueueSend(ackQueue, &item, 0);
   }
 
-  if (WiFi.status() != WL_CONNECTED && millis() - lastWifiTry > 5000) {
+  if (WiFi.status() != WL_CONNECTED && millis() - lastWifiTry > WIFI_RETRY_MS) {
     lastWifiTry = millis();
-    Serial.println("[wifi] not connected, retrying");
-    WiFi.reconnect();   // arms stay closed and nothing is polled until WiFi is back
+    Serial.printf("[wifi] still not connected (status %d), starting over\n", WiFi.status());
+    WiFi.disconnect();
+    WiFi.begin(WIFI_SSID, WIFI_PASSWORD);   // arms stay closed and nothing is polled until WiFi is back
   }
 }
