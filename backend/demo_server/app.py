@@ -7,7 +7,7 @@ A small Flask API for the professor demo. It shares state between the laptop
 Storage:
   - locally: a JSON file (data.json)
   - on Vercel: an Upstash Redis key when KV_REST_API_URL / KV_REST_API_TOKEN (or the
-    UPSTASH_REDIS_REST_* equivalents) are set; otherwise /tmp, which is per-instance and
+    UPSTASH_REDIS_REST_* equivalents, or the same names with a custom prefix such as S_) are set; otherwise /tmp, which is per-instance and
     resets on cold starts, so add the free Upstash integration for a stable demo.
 
 Run:  python app.py            (listens on 0.0.0.0:5000)
@@ -32,12 +32,12 @@ from seed import (ALERT_KINDS, FACILITIES, LOTS, MAINTENANCE_CATEGORIES, MAX_UPC
                   OPEN_LOTS, PARKING_EARLY_MIN, PLANS, POWER_W, SCHEMA, TARIFF, TECHNICIANS, TRAFFIC_BASELINE,
                   home_defaults, seed_data)
 import devices
+import redisenv
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DATA_FILE = os.environ.get("SC_DATA") or ("/tmp/sc-data.json" if os.environ.get("VERCEL")
                                           else os.path.join(HERE, "data.json"))
-REDIS_URL = os.environ.get("KV_REST_API_URL") or os.environ.get("UPSTASH_REDIS_REST_URL")
-REDIS_TOKEN = os.environ.get("KV_REST_API_TOKEN") or os.environ.get("UPSTASH_REDIS_REST_TOKEN")
+REDIS_URL, REDIS_TOKEN = redisenv.redis_config(os.environ)   # also finds prefixed names such as S_KV_REST_API_URL
 REDIS_KEY = "smart-compound:db"
 RELOAD_EVERY = 4            # seconds; serverless instances re-read shared state this often for reads
 WEB_DIR = os.path.normpath(os.path.join(HERE, "..", "..", "app", "build", "web"))
