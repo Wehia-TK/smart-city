@@ -2,7 +2,7 @@
 
 One ESP32 that opens the **main gate**, **lot P1** and **lot P2** barriers when a QR is scanned in the app. Design: `docs/superpowers/specs/2026-11-22-esp32-parking-barrier-design.md`.
 
-> **Status: flashed and run on a board.** On core 3.3.13 the node joined WiFi and polled the hosted app over HTTPS with the pinned root certificate. A full scan-to-servo run is still to do: the test board sat at -96 dBm from the router and kept losing the network.
+> **Status: working end to end (2026-11-23).** On core 3.3.13, joined to a phone hotspot at -75 dBm, a granted P1 scan on the hosted app reached the board over HTTPS (pinned root certificate) within one poll: `[cmd] barrier-P1 open 5000 ms -> done`, ack HTTP 200. Only the P1 servo has been wired so far.
 
 ## Setup (Arduino IDE)
 
