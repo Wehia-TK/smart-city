@@ -65,6 +65,10 @@ MEMBER_COURT_DISCOUNT = 0.2
 LOTS = {"P1": "Parking P1 · by the clubhouse", "P2": "Parking P2 · by the market"}
 OPEN_LOTS = {"P3": "Visitor parking P3 · by the main gate"}
 LOT_SIZES = {"P1": 12, "P2": 12, "P3": 32}
+
+# ESP32 nodes and the modules they host. A module is addressed as "<kind>-<location>"; the scan
+# location (gate / P1 / P2) picks the barrier. Keys come from SC_DEVICE_KEYS, see devices.py.
+DEVICES = {"gate-node-01": {"modules": ["barrier-gate", "barrier-P1", "barrier-P2"]}}
 PARKING_EARLY_MIN = 15           # the gate accepts a reservation this many minutes before it starts
 
 # Monthly compound service charge (security, cleaning, landscaping), billed on the 1st.
