@@ -48,7 +48,7 @@
 > Choosing a scanner location (Main gate, Clubhouse, Parking P1/P2) also moves the 3D camera there.
 
 ### Real barriers (optional, needs the ESP32 node)
-With `firmware/compound-node/` flashed and on the same WiFi, a granted scan also lifts the matching servo: the main gate for gate scans, P1 or P2 for lot scans. The scanner result shows `barrier: queued`, or `offline` if the node isn't polling (the scan still works either way). Clubhouse scans and denied scans move nothing. Setup and wiring are in the sketch's README.
+With `firmware/compound-node/` flashed and on the same WiFi, a granted scan also lifts the matching servo: the main gate for gate scans (and for **Open gate manually** and an approved courier), P1 or P2 for lot scans. The scanner result shows `barrier: queued`, or `offline` if the node isn't polling (the scan still works either way). Clubhouse scans and denied scans move nothing. Setup and wiring are in the sketch's README.
 
 ## Be upfront about
 - **Parking and environment data are simulated** by the server. The ESP32/Wokwi nodes come next in the build plan.
