@@ -2,7 +2,7 @@
 
 One ESP32 that opens the **main gate**, **lot P1** and **lot P2** barriers when a QR is scanned in the app. Design: `docs/superpowers/specs/2026-11-22-esp32-parking-barrier-design.md`.
 
-> **Status: not compiled or run on a board yet.** The server side is tested; this sketch was written without a compiler or ESP32 available. Expect to fix small build errors on the first compile, then write the library versions that worked into the table below.
+> **Status: compiles, not run on a board yet.** Built with arduino-cli for ESP32 Dev Module (no errors or warnings shown). The first bench run (wiring, WiFi, a real scan) is still to do.
 
 ## Setup (Arduino IDE)
 
@@ -13,9 +13,9 @@ One ESP32 that opens the **main gate**, **lot P1** and **lot P2** barriers when 
 
 | Library | Version that worked |
 |---|---|
-| ESP32 board package | (fill in) |
-| ESP32Servo | (fill in) |
-| ArduinoJson | (fill in) |
+| ESP32 board package (esp32:esp32) | 4.0.0 |
+| ESP32Servo | 3.2.1 |
+| ArduinoJson | 7.4.3 |
 
 ## Wiring
 
