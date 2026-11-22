@@ -44,6 +44,8 @@ Spot sensors for a scale-model lot (4 spots shown), plus the P1 barrier that onl
 | Red/green LED per spot (free/occupied) | 8 | 1 | 8 | F |
 | **Subtotal** | | | **503** | |
 
+> **Gate and parking on one ESP32 (`gate-node-01`).** The first software step runs the main gate barrier and the P1/P2 lot barriers from a single board (`firmware/compound-node/`). That drops one ESP32 (−260) and adds one more SG90 for the P2 barrier (+75), so §1 + §2 cost **964** instead of 1,149. Power the three servos from a 5 V supply of at least 3 A (the MG996R alone can draw about 2.5 A stalled). The gate's IR beam, guard button and LCD stay on this node as later modules.
+
 > HC-SR04 echo pins output 5 V. Add a 1 kΩ / 2 kΩ divider on each one before it reaches the ESP32 (3.3 V).
 
 ## 3. Environmental monitoring (`env-01`)
@@ -156,6 +158,7 @@ Software only: a schedule plus reminders. **0 EGP.**
 **Ways to spend less:**
 
 - Street and traffic lights on one ESP32: −260
+- Gate and parking on one ESP32: −185 (see the note under §2)
 - DHT11 instead of DHT22: −240
 - Keep the laptop webcam instead of an ESP32-CAM: the ESP32-CAM isn't included in the total anyway
 

@@ -26,3 +26,6 @@ app/.dart_tool/
 # Local tooling
 .claude/
 .vercel/
+
+# ESP32 node secrets
+firmware/**/config.h
