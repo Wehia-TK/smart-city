@@ -31,6 +31,7 @@ from itsdangerous import BadSignature, URLSafeSerializer
 from seed import (ALERT_KINDS, FACILITIES, LOTS, MAINTENANCE_CATEGORIES, MAX_UPCOMING_BOOKINGS, MEMBER_COURT_DISCOUNT,
                   OPEN_LOTS, PARKING_EARLY_MIN, PLANS, POWER_W, SCHEMA, TARIFF, TECHNICIANS, TRAFFIC_BASELINE,
                   home_defaults, seed_data)
+import devices
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DATA_FILE = os.environ.get("SC_DATA") or ("/tmp/sc-data.json" if os.environ.get("VERCEL")
@@ -93,6 +94,7 @@ def save(data):
 
 DB = load()
 _loaded_at = time.time()
+transport = devices.make_transport(redis if REDIS_URL else None)   # ESP32 command channel, outside the DB blob
 
 
 @app.before_request
@@ -100,8 +102,8 @@ def refresh_shared_state():
     """On Vercel several instances may serve requests; pick up writes made by the others.
     Writes always reload first, reads at most every RELOAD_EVERY seconds."""
     global DB, _loaded_at
-    if not REDIS_URL or request.method == "OPTIONS":
-        return
+    if not REDIS_URL or request.method == "OPTIONS" or request.path.startswith("/api/device/"):
+        return   # device polls use their own keys; reloading the whole blob per poll is slow and costly
     if request.method != "GET" or time.time() - _loaded_at > RELOAD_EVERY:
         with lock:
             DB = load()
@@ -395,6 +397,32 @@ def gate_scan():
             result = _decide(token)
         commit()
     return jsonify(result)
+
+
+def require_device(fn):
+    """ESP32 nodes authenticate with the X-Device-Key header (see devices.device_key)."""
+    @wraps(fn)
+    def wrapper(*a, **kw):
+        expected = devices.device_key(kw["device"])
+        given = request.headers.get("X-Device-Key", "")
+        if not expected or not hmac.compare_digest(expected.encode(), given.encode()):
+            return jsonify(error="Bad device key"), 401
+        return fn(*a, **kw)
+    return wrapper
+
+
+@app.get("/api/device/<device>/poll")
+@require_device
+def device_poll(device):
+    return jsonify(commands=transport.take_commands(device))
+
+
+@app.post("/api/device/<device>/ack")
+@require_device
+def device_ack(device):
+    body = request.get_json(force=True)
+    transport.ack(device, str(body.get("command_id", "")), bool(body.get("ok")))
+    return jsonify(ok=True)
 
 
 def _clubhouse_checkin(token):
