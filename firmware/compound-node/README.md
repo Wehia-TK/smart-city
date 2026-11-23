@@ -1,15 +1,24 @@
-# compound-node (ESP32)
+# compound-node (ESP32): the access node
 
-One ESP32 that opens the **main gate**, **lot P1** and **lot P2** barriers when a QR is scanned in the app. Design: `docs/superpowers/specs/2026-11-22-esp32-parking-barrier-design.md`.
+One ESP32 that runs the **main gate** and the compound's only gated lot, **P1**:
 
-> **Status: working end to end (2026-11-23).** On core 3.3.13, joined to a phone hotspot at -75 dBm, a granted P1 scan on the hosted app reached the board over HTTPS (pinned root certificate) within one poll: `[cmd] barrier-P1 open 5000 ms -> done`, ack HTTP 200. Only the P1 servo has been wired so far.
+- both barrier arms lift for a granted QR scan in the app;
+- an IR sensor in the road under each arm stops it lowering onto a car;
+- an IR sensor on the inside of each barrier lets a leaving car out with no scan;
+- P1's four spots each have an IR sensor and a red/green LED, and the app shows which are taken.
 
-## Setup (Arduino IDE)
+Designs: `docs/superpowers/specs/2026-11-22-esp32-parking-barrier-design.md` (the barrier link) and `docs/superpowers/specs/2026-11-23-access-node-design.md` (sensors, LEDs, interlocks). Schematic: `hardware/access-node/`.
 
-1. Install the ESP32 board package, then pick **ESP32 Dev Module**.
-2. Library Manager: install **ESP32Servo** and **ArduinoJson** (version 7 or newer).
-3. Copy `config.example.h` to `config.h` and fill in WiFi, `SERVER_URL` and the device key.
-4. Upload, open the Serial Monitor at **115200**.
+> **Status (2026-11-23).** The barrier link works end to end on the hosted app (core 3.3.13, phone hotspot, HTTPS with the pinned root certificate): a granted P1 scan reaches the board within one poll and lifts the P1 servo. The access-node firmware (spots, LEDs, interlocks, exits, fault reporting) compiles but has **not been run on the board yet**: the bench test is next. Only the P1 servo is wired so far; no IR sensors or LEDs yet.
+
+## Setup
+
+Flashing is done with `arduino-cli` (or the Arduino IDE):
+
+1. ESP32 board package **3.3.x**, board **ESP32 Dev Module**.
+2. Libraries: **ESP32Servo** and **ArduinoJson** (version 7 or newer).
+3. Copy `config.example.h` to `config.h` and fill in WiFi, `SERVER_URL`, the device key, and which sensors are fitted.
+4. Upload, then open the serial monitor at **115200**.
 
 | Library | Version that worked |
 |---|---|
@@ -19,43 +28,80 @@ One ESP32 that opens the **main gate**, **lot P1** and **lot P2** barriers when 
 
 ## Wiring
 
-| Servo | ESP32 pin |
-|---|---|
-| Main gate (MG996R) | GPIO 21 |
-| Lot P1 | GPIO 18 |
-| Lot P2 | GPIO 19 |
+| Function | ESP32 pin | Notes |
+|---|---|---|
+| Main gate servo (MG996R) | GPIO 21 | signal only; power from the 5 V supply |
+| P1 servo (SG90) | GPIO 18 | signal only |
+| IR under the gate arm | GPIO 25 | |
+| IR under the P1 arm | GPIO 26 | |
+| IR gate exit (inside) | GPIO 27 | |
+| IR P1 exit (inside) | GPIO 15 | |
+| IR spot P1-01 / 02 / 03 / 04 | GPIO 32 / 33 / 13 / 14 | |
+| LED P1-01 green / red | GPIO 23 / 22 | each LED: pin → resistor → LED → GND |
+| LED P1-02 green / red | GPIO 19 / 4 | |
+| LED P1-03 green / red | GPIO 16 (RX2) / 17 (TX2) | |
+| LED P1-04 green / red | GPIO 5 / 2 | GPIO 2 also lights the board's blue LED |
 
-- Power the servos from a **separate 5 V supply of at least 3 A** (the MG996R alone can draw about 2.5 A stalled). Do not use the ESP32's USB or 5 V pin.
-- Join the supply's ground to the ESP32 ground.
-- Analog sensors added later must use ADC1 pins (GPIO 32-39), because ADC2 stops working while WiFi is on.
+- **IR modules (TCRT5000):** VCC to the ESP32's **3V3** (not 5 V, so the output is safe), GND to GND, DO to the pin above. DO goes LOW when something is in front of the sensor.
+- **LED resistors:** 220 Ω for red. A true green LED (3 V) is dim at 3.3 V: use 100-150 Ω for it, or 220 Ω for a yellow-green one.
+- **Servos:** power them from a **separate 5 V supply of at least 3 A** (the MG996R alone can draw about 2.5 A stalled), never from the ESP32's USB, 5 V or 3V3 pins. Put a 470-1000 µF capacitor across that supply near the servos.
+- **Join all the grounds:** servo supply, ESP32, sensors, LED cathodes.
+- Spare pins: GPIO 12 (must stay low at boot, leave it free), 34, 35, 36 (VP), 39 (VN). Analog sensors added later must use ADC1 pins (GPIO 32-39), because ADC2 stops working while WiFi is on.
+
+## Fitting sensors one at a time
+
+Every sensor input uses the ESP32's internal pull-up, so an unconnected input reads "no car". On top of that, `config.h` says what is fitted, and nothing else is read:
+
+- `SPOTS_FITTED "P1-01,P1-02"`: the spots with a sensor. Unlisted spots are not reported to the server and their LEDs stay off.
+- `INTERLOCK_GATE_FITTED`, `INTERLOCK_P1_FITTED`, `EXIT_GATE_FITTED`, `EXIT_P1_FITTED`: `1` once that sensor is wired.
+
+A missing interlock can never hold an arm up, and a missing exit sensor can never open one.
+
+**Tuning a TCRT5000:** turn its small potentiometer until its onboard LED lights with your model car over (or in front of) the sensor and goes out without it. Dark cars reflect less infrared, so tune with the darkest car you'll use, and keep the demo out of direct sunlight.
+
+**Bench test without sensors:** a jumper from a sensor pin to GND looks exactly like a car. For example, with `SPOTS_FITTED "P1-01"`, touching GPIO 32 to GND for a second turns P1-01's LED red and marks the spot taken in the app.
+
+## How the barriers behave
+
+- **Granted scan:** the arm lifts and holds for 5 s.
+- **Car under the arm:** the hold only starts once the lane has been clear for 1 s, so the arm lowers about 6 s after the car has passed. If a car appears under the arm within 1 s of it lowering, it goes straight back up.
+- **Sensor stuck on "car":** the arm stays up (failing open is the safe side). After 60 s the board reports a fault in its poll and the security console shows "barrier sensor blocked, check the lane". It clears itself once the sensor reads clear.
+- **Exit:** a car arriving at the inside sensor lifts the arm with no scan, and the arm stays up while the car waits there. Exits are not logged on the server.
+- **No WiFi:** spot LEDs, interlocks and exits keep working; only scans and app updates stop.
 
 ## What you should see
 
 ```
-[wifi] connecting to <ssid>
+[wifi] connected, IP 172.20.10.3
+[spot] P1-01 taken
 [cmd] barrier-P1 open 5000 ms -> done
+[barrier] barrier-P1 up
 [ack] a1b2c3d4 ok=1 -> http 200
+[barrier] barrier-P1 down
 ```
 
-After a granted scan the matching arm lifts, stays up 5 s, and lowers. Denied scans, wrong-lot scans and clubhouse scans do nothing. Pull the power or WiFi: arms stay down.
+Silence between those lines means every poll is succeeding: only failed polls are logged.
+
+## What the server gets
+
+Each poll carries the fitted spots and any stuck barrier sensors, for example `GET /api/device/gate-node-01/poll?spots=P1-01:1,P1-02:0&faults=barrier-P1`. The server keeps them with the node's heartbeat (still two Redis commands per poll) and shows them only while the node is online. When the node goes quiet, P1's spots show as "sensor offline" in the API and fall back to reservation data.
 
 ## Laptop vs cloud
 
 - Laptop: `SERVER_URL` is `http://<laptop-ip>:5000`. The default device key `demo-device-key` works.
-- Hosted: use an `https://` URL, set `SC_DEVICE_KEYS=gate-node-01=<long random key>` on the server, and put the same key in `config.h`. Paste the server's root certificate into `ROOT_CA`. `ALLOW_INSECURE_TLS` skips certificate checks and is a demo-only shortcut.
-- **Cost:** one poll per second is about 86,000 requests a day for this node. That may exceed free tiers (limits not checked). Measure on the hosted setup, then raise `POLL_INTERVAL_MS` or move to IoT Hub. Polling also adds up to one interval of delay between the scan and the arm lifting.
-- **Hosted app: this can take the whole app down.** The command queue lives in the same Upstash Redis database as the app's data, and each poll is two Redis commands (about 172,000 a day at 1 s). If the free-tier command limit runs out, logins and scans fail too, not just the barrier. For the hosted app, set `POLL_INTERVAL_MS` to 2000 or more, check the current Upstash limit first, and consider a separate Upstash database for devices.
-- Networking runs in its own task, so a slow or unreachable server cannot delay lowering an arm: `loop()` only handles barriers and never waits on the network.
+- Hosted: use an `https://` URL with no trailing slash, set `SC_DEVICE_KEYS=gate-node-01=<long random key>` on the server, and put the same key in `config.h`. Paste the server's root certificate into `ROOT_CA`. `ALLOW_INSECURE_TLS` skips certificate checks and is a demo-only shortcut.
+- **Hosted app: polling uses the app's shared Redis quota.** Each poll is two Redis commands. If the free-tier command limit runs out, logins and scans fail too, not just the barrier. Use `POLL_INTERVAL_MS` 2000 or more and `HTTP_TIMEOUT_MS` 10000 for the hosted app.
+- Networking runs in its own task, so a slow or unreachable server cannot delay the barriers: `loop()` only runs the spots and barriers and never waits on the network.
 
 ## Adding a module
 
-Write a header like `barrier.h` with `handles(target)`, `update()` and a command method, register its target name in `DEVICES` in `backend/demo_server/seed.py`, and call it from `runCommand()` and `loop()`.
+Write a header like `barrier.h` or `spots.h` with an `update()` (and a command method if the server drives it), register its target name in `DEVICES` in `backend/demo_server/seed.py`, and call it from `runCommand()` and `loop()`.
 
 ## Troubleshooting WiFi
 
 The serial log lists every network the board can see at boot, then logs each disconnect with a reason code.
 
 - **`0 networks visible`**: try ESP32 core 3.3.x. Core 4.0.0 saw nothing on our board while 3.3.13 did.
-- **Your network listed at -85 dBm or weaker**: too far. The board connects sometimes, then drops. Move it closer, or run a 2.4 GHz hotspot next to it (a phone with "Maximize Compatibility" on, or Windows Mobile hotspot on the 2.4 GHz band).
+- **Your network listed at -85 dBm or weaker**: too far. The board connects sometimes, then drops. Move it closer, or run a 2.4 GHz hotspot next to it (a phone with "Maximize Compatibility" on, or Windows Mobile hotspot on the 2.4 GHz band). An iPhone only broadcasts its hotspot while the Personal Hotspot screen is open.
 - **reason 201**: network not found (wrong name, 5 GHz only, or out of range). **reason 2 / 4 / 15**: weak signal or wrong password. **reason 36**: the board dropping its own attempt before a retry; ignore it.
 - **`[poll] failed, http -1` / `-11`**: connection or read failure. For the hosted app set `HTTP_TIMEOUT_MS` to 10000: a cold Vercel function can take several seconds to answer.
