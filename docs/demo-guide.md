@@ -33,7 +33,7 @@
 | 16 | Phone | **My Home** → energy card. Turn on the AC and watch the live kW jump and today's kWh climb | "This is where the ESP32 current sensor plugs in." |
 | 17 | Laptop → Phone | Admin → **Safety** → Gas leak · Building C → Raise. The phone goes full-screen red with a siren, the map shows Building C pulsing red → tap **I'm safe** → the admin sees 1/4 accounted for → **Resolve** | The full IoT story: sensor → cloud → people. In production the MQ-135 gas node raises this automatically. |
 | 18 | Laptop | Admin → **Analytics**: gate traffic by hour, court bookings by day, memberships by plan | Management insight. |
-| 19 | Phone → Laptop | **Access → Parking**: the unit's own underground space (B1-C302; villas get their driveway) and open lot **P3** by the gate (no reservation). **Reserve a spot** → pick the visitor invited in step 4 → P2. On the laptop, set the scanner to **Parking P1** and scan the visitor's QR → **NO ENTRY: their spot is in P2**. Switch to **Parking P2** → **BARRIER UP · P2-0x**. A car drives through the lot barrier into that spot on the 3D map | "Parking is free. Every unit has its own garage space. The gated lots take one reservation per household plus one per invited visitor, and only that lot's barrier opens for them." |
+| 19 | Phone → Laptop | **Access → Parking**: the unit's own underground space (B1-C302; villas get their driveway), the gated lot **P1** with its 4 spots, and open lot **P3** by the gate (no reservation). **Reserve a spot** → pick the visitor invited in step 4. On the laptop, keep the scanner on **Main gate** and scan the visitor's parking QR → **denied: scan it at the parking lot gate**. Switch to **Parking P1** → **BARRIER UP · P1-0x**. A car drives through the lot barrier into that spot on the 3D map | "Parking is free. Every unit has its own garage space. The gated lot takes one reservation per household plus one per invited visitor, and its barrier only opens for them. With the access node running, each P1 spot shows its real state from an IR sensor." |
 | 20 | Phone → Laptop | **Unit → Repairs → Report a problem** (Plumbing, "Bathroom tap dripping"). Admin → **Maintenance** → Assign technician → Start work → Complete with a EGP 250 fee. The phone gets a notification at each step | Work orders with a full audit trail. |
 | 21 | Phone | **Unit → Bills**: this month's breakdown (service charge, court, parking, repair fee), the statement, **Pay** (demo, no card). Admin → **Billing** shows outstanding, billed and collected | "Everything a resident pays for goes on one monthly bill for the unit." |
 | 22 | — | Open **`docs/Smart-Compound-Architecture.pdf`** (one page) | "This is what's built, what's simulated, and how each part becomes ESP32 + Azure." |
@@ -45,13 +45,19 @@
 - Point out: **adaptive traffic lights** (the side road only gets green when a car is waiting; they can never show conflicting greens), **people crossing at zebras with cars giving way**, and at **night** (moon button) **street lamps that brighten as cars and people pass**.
 
 > Step 3 now also shows the visitor-arrival notification: when the guard scans a visitor's QR, the resident's phone says "*Name* just arrived".
-> Choosing a scanner location (Main gate, Clubhouse, Parking P1/P2) also moves the 3D camera there.
+> Choosing a scanner location (Main gate, Clubhouse, Parking P1) also moves the 3D camera there.
 
 ### Real barriers (optional, needs the ESP32 node)
-With `firmware/compound-node/` flashed and on the same WiFi, a granted scan also lifts the matching servo: the main gate for gate scans (and for **Open gate manually** and an approved courier), P1 or P2 for lot scans. The scanner result shows `barrier: queued`, or `offline` if the node isn't polling (the scan still works either way). Clubhouse scans and denied scans move nothing. Setup and wiring are in the sketch's README.
+With `firmware/compound-node/` flashed and online, a granted scan also lifts the matching servo: the main gate for gate scans (and for **Open gate manually** and an approved courier), P1 for lot scans. The scanner result shows `barrier: queued`, or `offline` if the node isn't polling (the scan still works either way). Clubhouse scans and denied scans move nothing.
+
+- **Spots:** put a model car on a P1 spot: its LED turns red on the board straight away, and within a few seconds the app and the 3D map show it taken. Lift it off: green and free.
+- **No closing on a car:** hold a car under a lifted arm: it stays up, and drops 1 s after the car leaves. If the sensor stays blocked for a minute, the security console warns "barrier sensor blocked".
+- **Free exit:** drive a car up to a barrier from the inside: it lifts with no scan.
+
+Setup and wiring are in the sketch's README.
 
 ## Be upfront about
-- **Parking and environment data are simulated** by the server. The ESP32/Wokwi nodes come next in the build plan.
+- **Environment data and the open lot P3 are simulated** by the server. P1's spots come from the access node's IR sensors when it's online.
 - This server is a **demo backend**. The real one adds PostgreSQL, Azure IoT Hub and JWT roles (see `docs/system-design.md`).
 - **Plate recognition isn't in this demo.** QR is the main entry path, and plates are planned as a proof of concept.
 

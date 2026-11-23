@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../api.dart';
@@ -86,7 +88,7 @@ class _GatePageState extends State<_GatePage> {
   Map? _last;
   bool _busy = false;
   // 'gate', 'clubhouse' (the same personal QR checks members into the gym) or a parking lot
-  // gate 'P1' / 'P2', which only opens for a reservation inside that lot.
+  // gate 'P1', which only opens for a reservation inside that lot.
   String _location = 'gate';
 
   void _setLocation(String l) {
@@ -140,10 +142,10 @@ class _GatePageState extends State<_GatePage> {
           ('gate', Icons.door_sliding_rounded, 'Main gate'),
           ('clubhouse', Icons.fitness_center_rounded, 'Clubhouse'),
           ('P1', Icons.local_parking_rounded, 'Parking P1'),
-          ('P2', Icons.local_parking_rounded, 'Parking P2'),
         ])
           ChoiceChip(avatar: Icon(icon, size: 18), label: Text(l), selected: _location == v, onSelected: (_) => _setLocation(v)),
       ]),
+      const _BarrierFaults(),
       const SizedBox(height: 12),
       _ResultCard(_last, location: _location),
       if (_location == 'gate') ...[
@@ -235,7 +237,7 @@ class _ResultCard extends StatelessWidget {
           const SizedBox(height: 8),
           Text(switch (location) {
                 'clubhouse' => granted ? 'WELCOME TO THE CLUB' : 'NO CLUB ACCESS',
-                'P1' || 'P2' => granted ? 'BARRIER UP · ${result!['spot']}' : 'NO ENTRY TO $location',
+                'P1' => granted ? 'BARRIER UP · ${result!['spot']}' : 'NO ENTRY TO $location',
                 _ => granted ? 'ACCESS GRANTED' : 'ACCESS DENIED',
               },
               textAlign: TextAlign.center,
@@ -354,4 +356,57 @@ class _LogPage extends StatelessWidget {
         padding: EdgeInsets.all(16),
         child: Card(clipBehavior: Clip.antiAlias, child: GateLog()),
       );
+}
+
+
+/// Warns the guard when the access node reports a barrier sensor blocked for over a minute
+/// (the arm stays up rather than lowering onto a car).
+class _BarrierFaults extends StatefulWidget {
+  const _BarrierFaults();
+
+  @override
+  State<_BarrierFaults> createState() => _BarrierFaultsState();
+}
+
+class _BarrierFaultsState extends State<_BarrierFaults> {
+  Timer? _timer;
+  List<String> _faults = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+    _timer = Timer.periodic(const Duration(seconds: 5), (_) => _load());
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    try {
+      final p = await api.get('/api/parking') as Map;
+      final faults = <String>[
+        if (p['gate_barrier_fault'] == true) 'Main gate sensor blocked, check the lane',
+        for (final l in (p['lots'] as List? ?? const []))
+          if ((l as Map)['barrier_fault'] == true) '${l['id']} barrier sensor blocked, check the lane',
+      ];
+      if (mounted) setState(() => _faults = faults);
+    } catch (_) {}
+  }
+
+  @override
+  Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        for (final f in _faults)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Row(children: [
+              const Icon(Icons.warning_amber_rounded, color: danger, size: 20),
+              const SizedBox(width: 6),
+              Expanded(child: Text(f, style: const TextStyle(color: danger, fontWeight: FontWeight.w700))),
+            ]),
+          ),
+      ]);
 }
