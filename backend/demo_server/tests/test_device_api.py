@@ -68,3 +68,16 @@ def test_health_reports_how_many_devices_have_keys(client, monkeypatch):
     monkeypatch.setenv("SC_DEVICE_KEYS", "gate-node-01=k1")
     body = client.get("/api/health").get_json()
     assert body["devices_configured"] == 1 and "k1" not in str(body)
+
+
+def test_poll_records_spots_and_faults(client):
+    res = client.get(f"/api/device/{DEV}/poll?spots=P1-01:1&faults=barrier-P1", headers=KEY)
+    assert res.status_code == 200
+    assert devices.node_state(server.transport, DEV) == {"spots": {"P1-01": True}, "faults": ["barrier-P1"]}
+
+
+def test_poll_ignores_malformed_report(client):
+    sent = server.transport.send_command(DEV, "barrier-P1", "open")
+    res = client.get(f"/api/device/{DEV}/poll?spots=%25%25%25&faults=;;", headers=KEY)
+    assert res.status_code == 200 and [c["id"] for c in res.get_json()["commands"]] == [sent["id"]]
+    assert devices.node_state(server.transport, DEV) == {"spots": {}, "faults": []}

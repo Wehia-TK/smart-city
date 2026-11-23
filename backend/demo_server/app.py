@@ -466,7 +466,8 @@ def require_device(fn):
 @app.get("/api/device/<device>/poll")
 @require_device
 def device_poll(device):
-    return jsonify(commands=transport.take_commands(device))
+    spots, faults = devices.parse_node_report(device, request.args.get("spots"), request.args.get("faults"))
+    return jsonify(commands=transport.take_commands(device, spots=spots, faults=faults))
 
 
 @app.post("/api/device/<device>/ack")

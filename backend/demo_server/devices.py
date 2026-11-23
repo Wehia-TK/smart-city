@@ -27,6 +27,10 @@ def _new_command(device, target, action, hold_s, ts):
             "hold_s": hold_s, "ts": ts}
 
 
+def _report(ts, spots, faults):
+    return {"ts": ts, "spots": dict(spots or {}), "faults": list(faults or [])}
+
+
 class MemoryTransport:
     def __init__(self, clock=time.time):
         self.clock = clock
@@ -39,18 +43,23 @@ class MemoryTransport:
             self._queues.setdefault(device, []).append(cmd)
         return cmd
 
-    def take_commands(self, device):
+    def take_commands(self, device, spots=None, faults=None):
         with self._lock:
             taken, self._queues[device] = self._queues.get(device, []), []
-        self.touch(device)
+        self.touch(device, spots, faults)
         return [c for c in taken if self.clock() - c["ts"] <= COMMAND_TTL_S]
 
-    def touch(self, device):
+    def touch(self, device, spots=None, faults=None):
+        """Heartbeat. Carries the node's latest report (spot states and barrier faults)."""
         with self._lock:
-            self._seen[device] = self.clock()
+            self._seen[device] = _report(self.clock(), spots, faults)
+
+    def report(self, device):
+        rep = self._seen.get(device)
+        return dict(rep) if rep else {}
 
     def last_seen(self, device):
-        return self._seen.get(device)
+        return self.report(device).get("ts")
 
     def ack(self, device, command_id, ok):
         with self._lock:
@@ -73,18 +82,30 @@ class RedisTransport:
         self.redis("EXPIRE", key, 30)
         return cmd
 
-    def take_commands(self, device):
+    def take_commands(self, device, spots=None, faults=None):
         raw = self.redis("LPOP", f"sc:cmd:{device}", 20) or []
-        self.touch(device)
+        self.touch(device, spots, faults)   # one SET: heartbeat and report together
         cmds = [json.loads(r) for r in raw]
         return [c for c in cmds if self.clock() - c["ts"] <= COMMAND_TTL_S]
 
-    def touch(self, device):
-        self.redis("SET", f"sc:seen:{device}", repr(self.clock()), "EX", 30)
+    def touch(self, device, spots=None, faults=None):
+        value = json.dumps(_report(self.clock(), spots, faults), separators=(",", ":"))
+        self.redis("SET", f"sc:seen:{device}", value, "EX", 30)
+
+    def report(self, device):
+        raw = self.redis("GET", f"sc:seen:{device}")
+        if not raw:
+            return {}
+        try:
+            data = json.loads(raw)
+        except ValueError:
+            return {}
+        if isinstance(data, (int, float)):            # heartbeat written before reports existed
+            return _report(float(data), None, None)
+        return _report(float(data.get("ts", 0)), data.get("spots"), data.get("faults"))
 
     def last_seen(self, device):
-        raw = self.redis("GET", f"sc:seen:{device}")
-        return float(raw) if raw else None
+        return self.report(device).get("ts")
 
     def ack(self, device, command_id, ok):
         self.redis("SET", f"sc:ack:{command_id}", "1" if ok else "0", "EX", 60)
@@ -135,3 +156,32 @@ def device_key(device_id, env=os.environ):
 
 def device_for_target(target):
     return next((d for d, cfg in DEVICES.items() if target in cfg["modules"]), None)
+
+
+def parse_node_report(device, spots_q, faults_q):
+    """The node's poll carries spots=P1-01:1,P1-02:0 (1 = car) and faults=barrier-P1. Keep only the
+    spots and barrier targets configured for that device; ignore anything malformed."""
+    cfg = DEVICES.get(device)
+    if not cfg:
+        return {}, []
+    allowed_spots, allowed_targets = set(cfg.get("spots", [])), set(cfg.get("modules", []))
+    spots = {}
+    for part in (spots_q or "").split(","):
+        sid, sep, val = part.partition(":")
+        sid, val = sid.strip(), val.strip()
+        if sep and sid in allowed_spots and val in ("0", "1"):
+            spots[sid] = val == "1"
+    faults = []
+    for target in (faults_q or "").split(","):
+        target = target.strip()
+        if target in allowed_targets and target not in faults:
+            faults.append(target)
+    return spots, faults
+
+
+def node_state(transport, device, clock=time.time):
+    """The node's last report while it is online, otherwise nothing (never stale data)."""
+    rep = transport.report(device)
+    if not rep or clock() - rep["ts"] > ONLINE_WINDOW_S:
+        return {"spots": {}, "faults": []}
+    return {"spots": rep["spots"], "faults": rep["faults"]}

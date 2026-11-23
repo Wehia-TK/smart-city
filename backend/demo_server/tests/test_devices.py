@@ -115,3 +115,50 @@ def test_device_key_tolerates_pasted_whitespace_and_quotes():
 def test_configured_devices_lists_ids_only():
     assert devices.configured_devices({"SC_DEVICE_KEYS": "gate-node-01=k1, x=k2"}) == ["gate-node-01", "x"]
     assert devices.configured_devices({}) == []
+
+
+def test_parse_node_report():
+    spots, faults = devices.parse_node_report("gate-node-01", "P1-01:1,P1-02:0,P9-01:1,junk,P1-03:7",
+                                              "barrier-P1,barrier-P2,x")
+    assert spots == {"P1-01": True, "P1-02": False}
+    assert faults == ["barrier-P1"]
+    assert devices.parse_node_report("gate-node-01", None, None) == ({}, [])
+    assert devices.parse_node_report("unknown-node", "P1-01:1", "barrier-P1") == ({}, [])
+
+
+def test_touch_stores_spots_and_faults_with_heartbeat(transport, clock):
+    transport.touch("gate-node-01", spots={"P1-01": True}, faults=["barrier-P1"])
+    assert transport.report("gate-node-01") == {"ts": clock.t, "spots": {"P1-01": True}, "faults": ["barrier-P1"]}
+    assert transport.last_seen("gate-node-01") == clock.t
+
+
+def test_take_commands_records_the_report(transport):
+    transport.take_commands("gate-node-01", spots={"P1-02": False}, faults=[])
+    assert transport.report("gate-node-01")["spots"] == {"P1-02": False}
+
+
+def test_node_state_empty_when_offline(transport, clock):
+    transport.touch("gate-node-01", spots={"P1-01": True}, faults=["barrier-P1"])
+    assert devices.node_state(transport, "gate-node-01", clock=clock) == {"spots": {"P1-01": True},
+                                                                          "faults": ["barrier-P1"]}
+    clock.t += devices.ONLINE_WINDOW_S + 1
+    assert devices.node_state(transport, "gate-node-01", clock=clock) == {"spots": {}, "faults": []}
+
+
+def test_redis_poll_is_two_commands(clock):
+    fake, calls = FakeRedis(), []
+
+    def counting(*cmd):
+        calls.append(cmd[0])
+        return fake(*cmd)
+
+    devices.RedisTransport(counting, clock=clock).take_commands("gate-node-01", spots={"P1-01": True}, faults=[])
+    assert calls == ["LPOP", "SET"]
+
+
+def test_old_plain_heartbeat_value_still_reads(clock):
+    fake = FakeRedis()
+    fake("SET", "sc:seen:gate-node-01", "123.5", "EX", 30)
+    t = devices.RedisTransport(fake, clock=clock)
+    assert t.last_seen("gate-node-01") == 123.5
+    assert t.report("gate-node-01") == {"ts": 123.5, "spots": {}, "faults": []}
