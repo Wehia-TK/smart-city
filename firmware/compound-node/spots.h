@@ -1,0 +1,94 @@
+// spots.h - parking spot sensors (TCRT5000, LOW = car) and their red/green LEDs.
+//
+// Each fitted spot is debounced: a reading only counts once it has been stable for 300 ms. The
+// LEDs follow the spot's own sensor right here on the node (red = car, green = free), so they keep
+// working with no WiFi. report() gives the states for the server's poll: "P1-01:1,P1-02:0".
+#pragma once
+
+#include <Arduino.h>
+
+struct SpotConfig {
+  const char* id;
+  uint8_t sensorPin, greenPin, redPin;
+};
+
+constexpr uint32_t SPOT_DEBOUNCE_MS = 300;
+
+class Spots {
+ public:
+  static constexpr size_t MAX = 8;
+
+  // fittedCsv: the spots that have a sensor, e.g. "P1-01,P1-03". Others are not read, not reported,
+  // and their LEDs stay off (an unconnected input would otherwise flicker between taken and free).
+  void begin(const SpotConfig* cfg, size_t n, const char* fittedCsv) {
+    n_ = n < MAX ? n : MAX;
+    for (size_t i = 0; i < n_; i++) {
+      cfg_[i] = cfg[i];
+      fitted_[i] = listed(fittedCsv, cfg[i].id);
+      pinMode(cfg_[i].greenPin, OUTPUT);
+      pinMode(cfg_[i].redPin, OUTPUT);
+      digitalWrite(cfg_[i].greenPin, LOW);
+      digitalWrite(cfg_[i].redPin, LOW);
+      if (fitted_[i]) {
+        pinMode(cfg_[i].sensorPin, INPUT_PULLUP);
+        raw_[i] = car_[i] = readCar(i);
+        changedAt_[i] = millis();
+        showLeds(i);
+      }
+    }
+  }
+
+  void update() {
+    uint32_t now = millis();
+    for (size_t i = 0; i < n_; i++) {
+      if (!fitted_[i]) continue;
+      bool raw = readCar(i);
+      if (raw != raw_[i]) {
+        raw_[i] = raw;
+        changedAt_[i] = now;
+      } else if (raw != car_[i] && now - changedAt_[i] >= SPOT_DEBOUNCE_MS) {
+        car_[i] = raw;
+        showLeds(i);
+        Serial.printf("[spot] %s %s\n", cfg_[i].id, raw ? "taken" : "free");
+      }
+    }
+  }
+
+  // Writes "P1-01:1,P1-02:0" for the fitted spots (1 = car). Returns the length written.
+  size_t report(char* out, size_t len) const {
+    size_t used = 0;
+    if (len) out[0] = '\0';
+    for (size_t i = 0; i < n_; i++) {
+      if (!fitted_[i]) continue;
+      int w = snprintf(out + used, len - used, "%s%s:%d", used ? "," : "", cfg_[i].id, car_[i] ? 1 : 0);
+      if (w < 0 || used + (size_t)w >= len) break;
+      used += w;
+    }
+    return used;
+  }
+
+ private:
+  static bool listed(const char* csv, const char* id) {
+    size_t idLen = strlen(id);
+    for (const char* p = csv; p && *p;) {
+      const char* end = strchr(p, ',');
+      size_t partLen = end ? (size_t)(end - p) : strlen(p);
+      while (partLen && *p == ' ') { p++; partLen--; }
+      if (partLen == idLen && strncmp(p, id, idLen) == 0) return true;
+      p = end ? end + 1 : nullptr;
+    }
+    return false;
+  }
+
+  bool readCar(size_t i) const { return digitalRead(cfg_[i].sensorPin) == LOW; }
+
+  void showLeds(size_t i) {
+    digitalWrite(cfg_[i].greenPin, car_[i] ? LOW : HIGH);
+    digitalWrite(cfg_[i].redPin, car_[i] ? HIGH : LOW);
+  }
+
+  SpotConfig cfg_[MAX] = {};
+  bool fitted_[MAX] = {}, raw_[MAX] = {}, car_[MAX] = {};
+  uint32_t changedAt_[MAX] = {};
+  size_t n_ = 0;
+};

@@ -5,21 +5,40 @@
 #define WIFI_PASSWORD "your-wifi-password"
 
 // Laptop demo:  "http://<laptop-ip>:5000"  (the address start-demo.bat prints)
-// Hosted app:   "https://your-app.example.com"
+// Hosted app:   "https://your-app.example.com"  (no trailing slash)
 #define SERVER_URL "http://192.168.1.50:5000"
 
 #define DEVICE_ID "gate-node-01"
 #define DEVICE_KEY "demo-device-key"   // hosted app: the value set in SC_DEVICE_KEYS
 
 #define POLL_INTERVAL_MS 1000   // laptop demo. Hosted app: use 2000 or more, polls use the app's shared Redis quota (see README)
-#define HTTP_TIMEOUT_MS 2000    // a TLS handshake can take longer: raise this for https if polls time out
+#define HTTP_TIMEOUT_MS 2000    // hosted app: use 10000, a sleeping Vercel function can take seconds to answer
 
 // HTTPS: paste the server's root certificate (PEM) between the quotes below. Only if you cannot,
 // set ALLOW_INSECURE_TLS to 1 for a demo: the device key is then not protected from interception.
 #define ALLOW_INSECURE_TLS 0
 static const char ROOT_CA[] = "";
 
-// Servo signal pins (output-capable GPIOs). Analog sensors added later must use ADC1 (GPIO 32-39).
+// ---- Barriers: servo signal pins
 #define PIN_BARRIER_GATE 21
 #define PIN_BARRIER_P1 18
-#define PIN_BARRIER_P2 19
+
+// ---- Barrier sensors (TCRT5000 modules, output LOW = car, powered from 3.3 V)
+// Interlock: in the road under the arm; the arm never lowers onto a car.
+// Exit: on the inside, before the arm; a car arriving there lifts the arm with no scan.
+#define PIN_INTERLOCK_GATE 25
+#define PIN_INTERLOCK_P1 26
+#define PIN_EXIT_GATE 27
+#define PIN_EXIT_P1 15
+// Set to 1 only once that sensor is wired. Unfitted sensors are never read.
+#define INTERLOCK_GATE_FITTED 0
+#define INTERLOCK_P1_FITTED 0
+#define EXIT_GATE_FITTED 0
+#define EXIT_P1_FITTED 0
+
+// ---- Parking spots: {id, sensor pin, green LED pin, red LED pin}
+// Each LED goes from its pin through a resistor to GND (220 ohm red; 100-150 ohm for a true 3 V green).
+#define SPOT_TABLE { {"P1-01", 32, 23, 22}, {"P1-02", 33, 19, 4}, {"P1-03", 13, 16, 17}, {"P1-04", 14, 5, 2} }
+// Spots that have a sensor wired, comma separated, e.g. "P1-01,P1-02,P1-03,P1-04". Others are not
+// read or reported, and their LEDs stay off.
+#define SPOTS_FITTED ""

@@ -1,6 +1,7 @@
 // compound-node - one ESP32 that runs several compound modules.
 //
-// Today: three servo barriers (main gate, lot P1, lot P2). The node asks the server for work
+// Today: the access node - the main gate and lot P1 barriers (each with an optional car interlock
+// and exit sensor) and P1's four spot sensors with red/green LEDs. The node asks the server for work
 // (GET /api/device/<id>/poll), runs each command on the module named in its "target", and
 // reports back (POST .../ack). It only ever makes outbound calls, so it works from any WiFi,
 // against the laptop demo server or the hosted app.
@@ -18,9 +19,19 @@
 
 #include "barrier.h"
 #include "config.h"
+#include "spots.h"
 
-Barrier gateBarrier, lotP1, lotP2;
-Barrier* const barriers[] = {&gateBarrier, &lotP1, &lotP2};
+Barrier gateBarrier, lotP1;
+Barrier* const barriers[] = {&gateBarrier, &lotP1};
+
+const SpotConfig SPOT_CONFIG[] = SPOT_TABLE;
+Spots spots;
+
+// What the next poll reports: written by loop(), copied by the network task under a spinlock.
+char spotReport[96] = "";
+char faultReport[48] = "";
+portMUX_TYPE reportMux = portMUX_INITIALIZER_UNLOCKED;
+unsigned long lastReportAt = 0;
 
 WiFiClient plainClient;
 WiFiClientSecure secureClient;
@@ -97,7 +108,14 @@ void sendAck(const AckItem& item) {
 // Runs in the network task. Only queues commands: it never touches a barrier.
 void pollOnce() {
   String response;
-  int status = request("GET", String("/api/device/") + DEVICE_ID + "/poll", "", response);
+  char spotsNow[sizeof(spotReport)], faultsNow[sizeof(faultReport)];
+  portENTER_CRITICAL(&reportMux);
+  memcpy(spotsNow, spotReport, sizeof(spotsNow));
+  memcpy(faultsNow, faultReport, sizeof(faultsNow));
+  portEXIT_CRITICAL(&reportMux);
+  String path = String("/api/device/") + DEVICE_ID + "/poll?spots=" + spotsNow;
+  if (faultsNow[0]) path += String("&faults=") + faultsNow;
+  int status = request("GET", path, "", response);
   if (status != 200) {
     Serial.printf("[poll] failed, http %d\n", status);
     return;
@@ -148,9 +166,11 @@ void setup() {
   ESP32PWM::allocateTimer(0);
   ESP32PWM::allocateTimer(1);
   ESP32PWM::allocateTimer(2);
-  gateBarrier.begin(PIN_BARRIER_GATE, "barrier-gate");
-  lotP1.begin(PIN_BARRIER_P1, "barrier-P1");
-  lotP2.begin(PIN_BARRIER_P2, "barrier-P2");
+  gateBarrier.begin(PIN_BARRIER_GATE, "barrier-gate", INTERLOCK_GATE_FITTED ? PIN_INTERLOCK_GATE : -1,
+                    EXIT_GATE_FITTED ? PIN_EXIT_GATE : -1);
+  lotP1.begin(PIN_BARRIER_P1, "barrier-P1", INTERLOCK_P1_FITTED ? PIN_INTERLOCK_P1 : -1,
+              EXIT_P1_FITTED ? PIN_EXIT_P1 : -1);
+  spots.begin(SPOT_CONFIG, sizeof(SPOT_CONFIG) / sizeof(SPOT_CONFIG[0]), SPOTS_FITTED);
   WiFi.mode(WIFI_STA);
   // List the networks this board can see. If yours is missing, the name is wrong or the network is
   // 5 GHz only (the ESP32 only does 2.4 GHz).
@@ -170,8 +190,30 @@ void setup() {
   xTaskCreatePinnedToCore(networkTask, "network", 8192, nullptr, 1, nullptr, 0);
 }
 
+// Refresh what the next poll reports (spot states, barriers whose sensor is stuck).
+void updateReport() {
+  char s[sizeof(spotReport)], f[sizeof(faultReport)] = "";
+  spots.report(s, sizeof(s));
+  size_t used = 0;
+  for (Barrier* b : barriers) {
+    if (!b->faulted()) continue;
+    int w = snprintf(f + used, sizeof(f) - used, "%s%s", used ? "," : "", b->target());
+    if (w < 0 || used + (size_t)w >= sizeof(f)) break;
+    used += w;
+  }
+  portENTER_CRITICAL(&reportMux);
+  memcpy(spotReport, s, sizeof(s));
+  memcpy(faultReport, f, sizeof(f));
+  portEXIT_CRITICAL(&reportMux);
+}
+
 void loop() {
+  spots.update();                            // LEDs follow their own sensors, WiFi or not
   for (Barrier* b : barriers) b->update();   // never blocks: arms lower on time whatever the network does
+  if (millis() - lastReportAt >= 100) {
+    lastReportAt = millis();
+    updateReport();
+  }
 
   Command c;
   while (xQueueReceive(commandQueue, &c, 0) == pdTRUE) {

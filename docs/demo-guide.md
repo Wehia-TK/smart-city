@@ -51,7 +51,7 @@
 With `firmware/compound-node/` flashed and online, a granted scan also lifts the matching servo: the main gate for gate scans (and for **Open gate manually** and an approved courier), P1 for lot scans. The scanner result shows `barrier: queued`, or `offline` if the node isn't polling (the scan still works either way). Clubhouse scans and denied scans move nothing.
 
 - **Spots:** put a model car on a P1 spot: its LED turns red on the board straight away, and within a few seconds the app and the 3D map show it taken. Lift it off: green and free.
-- **No closing on a car:** hold a car under a lifted arm: it stays up, and drops 1 s after the car leaves. If the sensor stays blocked for a minute, the security console warns "barrier sensor blocked".
+- **No closing on a car:** hold a car under a lifted arm: it stays up, and lowers about 6 s after the car leaves (1 s of clear lane, then the 5 s hold). If the sensor stays blocked for a minute, the security console warns "barrier sensor blocked".
 - **Free exit:** drive a car up to a barrier from the inside: it lifts with no scan.
 
 Setup and wiring are in the sketch's README.
