@@ -59,6 +59,8 @@ A missing interlock can never hold an arm up, and a missing exit sensor can neve
 
 **Tuning a TCRT5000:** turn its small potentiometer until its onboard LED lights with your model car over (or in front of) the sensor and goes out without it. Dark cars reflect less infrared, so tune with the darkest car you'll use, and keep the demo out of direct sunlight.
 
+**Mounting the sensor under an arm:** it must **not see the arm itself** when the arm is down. Put it beside the arm's path, where a car's body passes but the lowered arm doesn't. If it can see the lowered arm, the board takes the arm for a car and lifts it again every time it comes down. Check this on the bench: lower the arm with no car and make sure the sensor's onboard LED stays off.
+
 **Bench test without sensors:** a jumper from a sensor pin to GND looks exactly like a car. For example, with `SPOTS_FITTED "P1-01"`, touching GPIO 32 to GND for a second turns P1-01's LED red and marks the spot taken in the app.
 
 ## How the barriers behave
@@ -66,7 +68,8 @@ A missing interlock can never hold an arm up, and a missing exit sensor can neve
 - **Granted scan:** the arm lifts and holds for 5 s.
 - **Car under the arm:** the hold only starts once the lane has been clear for 1 s, so the arm lowers about 6 s after the car has passed. If a car appears under the arm within 1 s of it lowering, it goes straight back up.
 - **Sensor stuck on "car":** the arm stays up (failing open is the safe side). After 60 s the board reports a fault in its poll and the security console shows "barrier sensor blocked, check the lane". It clears itself once the sensor reads clear.
-- **Exit:** a car arriving at the inside sensor lifts the arm with no scan, and the arm stays up while the car waits there. Exits are not logged on the server.
+- **Exit:** a car arriving at the inside sensor lifts the arm with no scan, and the arm stays up while the car waits there, up to 15 s. An exit sensor that stays covered for 60 s is reported as a fault, like a stuck interlock. Exits are not logged on the server.
+- **Reboot with a car under the arm** (for example a power dip when a servo starts): the arm comes back up instead of starting closed, and lowers normally once the lane is clear.
 - **No WiFi:** spot LEDs, interlocks and exits keep working; only scans and app updates stop.
 
 ## What you should see

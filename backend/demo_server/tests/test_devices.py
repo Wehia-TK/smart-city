@@ -141,8 +141,16 @@ def test_node_state_empty_when_offline(transport, clock):
     transport.touch("gate-node-01", spots={"P1-01": True}, faults=["barrier-P1"])
     assert devices.node_state(transport, "gate-node-01", clock=clock) == {"spots": {"P1-01": True},
                                                                           "faults": ["barrier-P1"]}
-    clock.t += devices.ONLINE_WINDOW_S + 1
+    clock.t += devices.NODE_STATE_WINDOW_S + 1
     assert devices.node_state(transport, "gate-node-01", clock=clock) == {"spots": {}, "faults": []}
+
+
+def test_node_state_survives_one_slow_poll(transport, clock):
+    """Polls every 2 s with a 10 s timeout: one slow poll must not drop P1 to the fallback."""
+    transport.touch("gate-node-01", spots={"P1-01": True})
+    clock.t += 10
+    assert devices.node_state(transport, "gate-node-01", clock=clock)["spots"] == {"P1-01": True}
+    assert not devices.is_online(transport, "gate-node-01", clock=clock)   # the queued/offline label stays strict
 
 
 def test_redis_poll_is_two_commands(clock):

@@ -18,6 +18,7 @@ from seed import DEVICES
 
 COMMAND_TTL_S = 10       # a command nobody collected in this long is dropped, never run late
 ONLINE_WINDOW_S = 5      # a node that polled this recently counts as online
+NODE_STATE_WINDOW_S = 15 # spot states and faults stay valid this long: one slow poll must not drop P1 to the fallback
 DEFAULT_DEVICE = "gate-node-01"
 DEMO_DEVICE_KEY = "demo-device-key"
 
@@ -182,6 +183,6 @@ def parse_node_report(device, spots_q, faults_q):
 def node_state(transport, device, clock=time.time):
     """The node's last report while it is online, otherwise nothing (never stale data)."""
     rep = transport.report(device)
-    if not rep or clock() - rep["ts"] > ONLINE_WINDOW_S:
+    if not rep or clock() - rep["ts"] > NODE_STATE_WINDOW_S:
         return {"spots": {}, "faults": []}
     return {"spots": rep["spots"], "faults": rep["faults"]}

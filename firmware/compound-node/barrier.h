@@ -33,8 +33,20 @@ class Barrier {
     if (exit_ >= 0) pinMode(exit_, INPUT_PULLUP);
     servo_.setPeriodHertz(50);
     servo_.attach(servoPin, 500, 2400);
-    servo_.write(BARRIER_CLOSED_DEG);   // always start closed
-    open_ = false;
+    if (carUnderArm()) {
+      // Rebooted (e.g. a brown-out) with a car under the arm: never drop it on the car. Stay up;
+      // update() lowers it once the lane has been clear for 1 s plus the hold.
+      servo_.write(BARRIER_OPEN_DEG);
+      open_ = true;
+      holdMs_ = BARRIER_DEFAULT_HOLD_MS;
+      holdFrom_ = millis() + BARRIER_CLEAR_MS;
+      wasBlocked_ = true;
+      blockedSince_ = millis();
+      Serial.printf("[barrier] %s car under the arm at boot: staying up\n", target_);
+    } else {
+      servo_.write(BARRIER_CLOSED_DEG);   // otherwise always start closed
+      open_ = false;
+    }
   }
 
   bool handles(const char* target) const { return target != nullptr && strcmp(target, target_) == 0; }
@@ -74,8 +86,14 @@ class Barrier {
       open(BARRIER_DEFAULT_HOLD_MS);
     }
 
-    bool fault = open_ && blocked && now - blockedSince_ >= BARRIER_FAULT_MS;
-    if (fault != faulted_) Serial.printf("[barrier] %s sensor %s\n", target_, fault ? "FAULT: blocked for 60 s" : "ok again");
+    bool interlockStuck = open_ && blocked && now - blockedSince_ >= BARRIER_FAULT_MS;
+    bool exitStuck = exitCar_ && now - exitArrivedAt_ >= BARRIER_FAULT_MS;
+    bool fault = interlockStuck || exitStuck;
+    if (fault != faulted_) {
+      Serial.printf("[barrier] %s %s\n", target_,
+                    !fault ? "sensors ok again" : interlockStuck ? "FAULT: sensor under the arm blocked for 60 s"
+                                                                 : "FAULT: exit sensor blocked for 60 s");
+    }
     faulted_ = fault;
   }
 
@@ -96,11 +114,17 @@ class Barrier {
     } else if (raw != exitCar_ && now - exitChangedAt_ >= EXIT_DEBOUNCE_MS) {
       exitCar_ = raw;
       if (exitCar_) {
+        exitArrivedAt_ = now;
         Serial.printf("[barrier] %s exit: car leaving\n", target_);
         open(BARRIER_DEFAULT_HOLD_MS);
       }
     }
-    if (exitCar_ && open_ && (int32_t)(holdFrom_ - now) < 0) holdFrom_ = now;
+    // A car waiting at the exit keeps the arm up, but only up to the 15 s cap: a stuck or
+    // over-sensitive exit sensor must not hold the gate open for anyone. The interlock still
+    // protects a car that is actually under the arm, and a sensor stuck for 60 s is reported.
+    if (exitCar_ && open_ && now - exitArrivedAt_ < BARRIER_MAX_HOLD_MS && (int32_t)(holdFrom_ - now) < 0) {
+      holdFrom_ = now;
+    }
   }
 
   Servo servo_;
@@ -108,5 +132,6 @@ class Barrier {
   int8_t interlock_ = -1, exit_ = -1;
   bool open_ = false, wasBlocked_ = false, faulted_ = false;
   bool exitRaw_ = false, exitCar_ = false;
-  uint32_t holdMs_ = BARRIER_DEFAULT_HOLD_MS, holdFrom_ = 0, closedAt_ = 0, blockedSince_ = 0, exitChangedAt_ = 0;
+  uint32_t holdMs_ = BARRIER_DEFAULT_HOLD_MS, holdFrom_ = 0, closedAt_ = 0, blockedSince_ = 0, exitChangedAt_ = 0,
+           exitArrivedAt_ = 0;
 };
