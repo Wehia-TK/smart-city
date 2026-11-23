@@ -23,10 +23,10 @@ def test_poll_requires_key(client):
 
 
 def test_poll_returns_and_consumes_commands(client):
-    sent = server.transport.send_command(DEV, "barrier-P2", "open", hold_s=5)
+    sent = server.transport.send_command(DEV, "barrier-P1", "open", hold_s=5)
     first = client.get(f"/api/device/{DEV}/poll", headers=KEY).get_json()
     assert [c["id"] for c in first["commands"]] == [sent["id"]]
-    assert first["commands"][0]["target"] == "barrier-P2"
+    assert first["commands"][0]["target"] == "barrier-P1"
     assert client.get(f"/api/device/{DEV}/poll", headers=KEY).get_json() == {"commands": []}
 
 

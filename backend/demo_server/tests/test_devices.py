@@ -99,8 +99,9 @@ def test_device_key_from_env():
 
 
 def test_device_for_target():
-    for module in ("barrier-gate", "barrier-P1", "barrier-P2"):
+    for module in ("barrier-gate", "barrier-P1"):
         assert devices.device_for_target(module) == "gate-node-01"
+    assert devices.device_for_target("barrier-P2") is None
     assert devices.device_for_target("barrier-P9") is None
     assert devices.device_for_target("barrier-clubhouse") is None
 

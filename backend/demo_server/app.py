@@ -416,8 +416,10 @@ def pass_qr(pid):
 def gate_scan():
     body = request.get_json(force=True)
     token = body.get("token", "")
+    location = body.get("location") or "gate"
+    if location not in ("gate", "clubhouse", *LOTS):
+        return jsonify(error="Unknown scanner location"), 400   # never fall through to the main gate
     with lock:
-        location = body.get("location")
         if location == "clubhouse":
             result, barrier_at = _clubhouse_checkin(token), None
         elif location in LOTS:
@@ -814,7 +816,7 @@ def reserve_spot():
     if lot in OPEN_LOTS:
         return jsonify(error=f"{lot} is open parking: no reservation needed, just drive in"), 400
     if lot not in LOTS:
-        return jsonify(error="Choose P1 or P2"), 400
+        return jsonify(error="Choose P1"), 400
     try:
         hours = int(body.get("hours", 2))
         start_in = float(body.get("start_in_hours", 0))
@@ -848,7 +850,7 @@ def reserve_spot():
         spot = next((s["id"] for s in DB["parking"] if s["zone"] == lot and s["id"] not in busy
                      and (start_in > 0 or not s["occupied"])), None)
         if not spot:
-            return jsonify(error=f"{lot} is full for that time. Try the other lot."), 409
+            return jsonify(error=f"{lot} is full for that time."), 409
         r = {"id": uuid.uuid4().hex[:8], "unit": unit, "lot": lot, "spot": spot, "user_id": g.user["id"],
              "user_name": g.user["name"], "pass_id": visitor["id"] if visitor else None,
              "guest_name": visitor["name"] if visitor else "", "plate": visitor["plate"] if visitor else "",

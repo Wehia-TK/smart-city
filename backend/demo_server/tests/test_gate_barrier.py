@@ -60,7 +60,7 @@ def commands():
     return server.transport.take_commands(DEV)
 
 
-@pytest.mark.parametrize("lot", ["P1", "P2"])
+@pytest.mark.parametrize("lot", ["P1"])
 def test_granted_lot_scan_queues_that_barrier(client, lot):
     server.transport.touch(DEV)
     result = scan(client, reservation_token(client, lot), lot)
@@ -80,10 +80,28 @@ def test_stale_command_not_delivered(client, clock):
     assert commands() == []
 
 
-def test_wrong_lot_scan_queues_nothing(client):
+def test_p1_reservation_at_main_gate_queues_nothing(client):
     server.transport.touch(DEV)
-    result = scan(client, reservation_token(client, "P1"), "P2")
+    result = scan(client, reservation_token(client, "P1"), "gate")
     assert result["decision"] == "denied" and "barrier" not in result
+    assert commands() == []
+
+
+def test_p2_is_gone(client):
+    omar = login(client, "omar@demo.sc")
+    res = client.post("/api/parking/reservations", json={"lot": "P2", "hours": 2, "start_in_hours": 0}, headers=omar)
+    assert res.status_code == 400
+    lots = client.get("/api/parking", headers=omar).get_json()["lots"]
+    assert [l["id"] for l in lots] == ["P1", "P3"]
+    assert next(l for l in lots if l["id"] == "P1")["total"] == 4
+
+
+def test_unknown_scanner_location_is_rejected(client):
+    server.transport.touch(DEV)
+    guard = login(client, "gate@demo.sc")
+    for location in ("P2", "nowhere"):
+        res = client.post("/api/gate/scan", json={"token": member_token(client), "location": location}, headers=guard)
+        assert res.status_code == 400
     assert commands() == []
 
 
