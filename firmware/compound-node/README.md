@@ -30,7 +30,7 @@ Flashing is done with `arduino-cli` (or the Arduino IDE):
 
 | Function | ESP32 pin | Notes |
 |---|---|---|
-| Main gate servo (MG996R) | GPIO 21 | signal only; power from the 5 V supply |
+| Main gate servo (SG90) | GPIO 21 | signal only; power from the 5 V supply |
 | P1 servo (SG90) | GPIO 18 | signal only |
 | IR under the gate arm | GPIO 25 | |
 | IR under the P1 arm | GPIO 26 | |
@@ -44,7 +44,7 @@ Flashing is done with `arduino-cli` (or the Arduino IDE):
 
 - **IR modules (TCRT5000):** VCC to the ESP32's **3V3** (not 5 V, so the output is safe), GND to GND, DO to the pin above. DO goes LOW when something is in front of the sensor.
 - **LED resistors:** 220 Ω for red. A true green LED (3 V) is dim at 3.3 V: use 100-150 Ω for it, or 220 Ω for a yellow-green one.
-- **Servos:** power them from a **separate 5 V supply of at least 3 A** (the MG996R alone can draw about 2.5 A stalled), never from the ESP32's USB, 5 V or 3V3 pins. Put a 470-1000 µF capacitor across that supply near the servos.
+- **Servos:** both are SG90s, which easily lift a light model arm (an ice-cream stick). Power them from a **separate 5 V supply of at least 2 A**, never from the ESP32's USB, 5 V or 3V3 pins. Put a 470-1000 µF capacitor across that supply near the servos.
 - **Join all the grounds:** servo supply, ESP32, sensors, LED cathodes.
 - Spare pins: GPIO 12 (must stay low at boot, leave it free), 34, 35, 36 (VP), 39 (VN). Analog sensors added later must use ADC1 pins (GPIO 32-39), because ADC2 stops working while WiFi is on.
 

@@ -24,16 +24,16 @@ One ESP32 runs both barriers and P1's four sensed spots (`firmware/compound-node
 | Part | Qty | Unit | Total | Shop |
 |---|---|---|---|---|
 | ESP32 dev board 30-pin (WiFi + BT) | 1 | 260 | 260 | F |
-| MG996R metal-gear servo (main gate arm) | 1 | 180 | 180 | F |
-| SG90 micro servo (P1 arm) | 1 | 75 | 75 | M |
-| TCRT5000 IR module (4 spots, 2 under the arms, 2 exits) | 8 | 25 | 200 | est. |
+| SG90 micro servo (gate arm and P1 arm; the arms are light wooden sticks) | 2 | 75 | 150 | M |
+| TCRT5000 IR module (4 spots, 2 under the arms, 2 exits) | 8 | 30 | 240 | M |
 | 5 mm LEDs, 4 red + 4 green (one pair per spot) | 8 | 1 | 8 | F |
-| 1000 µF 16 V electrolytic capacitor (across the servo supply) | 1 | 5 | 5 | est. |
-| **Subtotal** | | | **728** | |
+| 1000 µF 16 V electrolytic capacitor (across the servo supply) | 1 | 2.5 | 3 | M |
+| 5 V 2 A adapter, barrel jack (servo supply) | 1 | 75 | 75 | M |
+| **Subtotal** | | | **736** | |
 | *Later:* 22 mm push button (guard's local open) + LCD 16×2 I2C ("Welcome · C-302") | 1 set | 169 | 169 | M/F |
 | *Optional:* ESP32-CAM (OV2640) + CAM-MB USB programmer, for a camera at the gate instead of the laptop webcam | 1 | 570 | 570 | M |
 
-> Power the servos from a separate 5 V supply of at least 3 A (the MG996R alone can draw about 2.5 A stalled), never from the ESP32. Power the IR modules from the ESP32's 3.3 V so their outputs are safe for its inputs. LED resistors come from the assortment in §9 (220 Ω; 100-150 Ω for a true 3 V green).
+> Power the servos from a separate 5 V supply of at least 2 A, never from the ESP32. Two SG90s are plenty for ice-cream-stick arms; an MG996R (180, F; about 2.5 A stalled, so a 3 A supply) is only worth it for a heavy arm. Prices for this node were rechecked at Makers on 2026-11-23. Power the IR modules from the ESP32's 3.3 V so their outputs are safe for its inputs. LED resistors come from the assortment in §9 (220 Ω; 100-150 Ω for a true 3 V green).
 
 ## 3. Environmental monitoring (`env-01`)
 
@@ -129,7 +129,7 @@ Software only: a schedule plus reminders. **0 EGP.**
 
 | Module | EGP |
 |---|---|
-| 1 + 2. Access node (gate + P1) | 728 |
+| 1 + 2. Access node (gate + P1) | 736 |
 | 3. Environment | 701 |
 | 4. Unit control + energy | 719 |
 | 5. Street lights | 361 |
@@ -137,7 +137,7 @@ Software only: a schedule plus reminders. **0 EGP.**
 | 7. Irrigation | 450 |
 | 8. Waste | 0 |
 | 9. Shared power & wiring | 1,410 |
-| **All stations** | **4,695** |
+| **All stations** | **4,703** |
 | Spares: 2 extra ESP32s + ~10% for burnt/missing parts | ~1,050 |
 | **Budget to plan for** | **≈ 5,750 EGP** |
 

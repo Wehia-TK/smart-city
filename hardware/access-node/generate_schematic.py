@@ -211,7 +211,7 @@ fan_out(links, "left")
 # ------------------------------------------------------------------ right: LEDs, servos, the P1 exit sensor
 right_parts = [  # (ESP pin, kind, ref/label)
     ("D23", "led", ("R1", "D1", "green P1-01")), ("D22", "led", ("R2", "D2", "red P1-01")),
-    ("D21", "servo", ("M1", "Servo, main gate (MG996R)")), ("D19", "led", ("R3", "D3", "green P1-02")),
+    ("D21", "servo", ("M1", "Servo, main gate (SG90)")), ("D19", "led", ("R3", "D3", "green P1-02")),
     ("D18", "servo", ("M2", "Servo, P1 barrier (SG90)")), ("D5", "led", ("R7", "D7", "green P1-04")),
     ("TX2/17", "led", ("R6", "D6", "red P1-03")), ("RX2/16", "led", ("R5", "D5", "green P1-03")),
     ("D4", "led", ("R4", "D4", "red P1-02")), ("D2", "led", ("R8", "D8", "red P1-04")),
@@ -266,7 +266,7 @@ for p in ESP_PINS:
 
 # ------------------------------------------------------------------ servo supply, bulk capacitor, power flags
 JX, JY = 156, 176
-place("Supply_5V", "J1", "5 V servo supply, 3 A or more", JX, JY, J_PINS, ref_at=(0, -5), val_at=(0, -7))
+place("Supply_5V", "J1", "5 V servo supply, 2 A or more", JX, JY, J_PINS, ref_at=(0, -5), val_at=(0, -7))
 jv = pin_end(JX, JY, J_PINS[0])
 jg = pin_end(JX, JY, J_PINS[1])
 wire(jv, (jv[0], jv[1] + 2))
