@@ -6,7 +6,7 @@ import '../../ui.dart';
 import '../../widgets/qr_dialog.dart';
 
 /// Parking. Every unit has its own space (underground garage, or the villa's driveway) with
-/// nothing to book. Gated lots P1/P2 take free reservations: one for the household and one
+/// nothing to book. The gated lot P1 takes free reservations: one for the household and one
 /// per active visitor pass. The open lot P3 by the main gate needs no reservation at all.
 class ParkingTab extends StatefulWidget {
   const ParkingTab({super.key});
@@ -129,7 +129,7 @@ class _ParkingTabState extends State<ParkingTab> {
               ]),
             ),
           ),
-        const SectionTitle('Reserved spots in P1 / P2'),
+        const SectionTitle('Reserved spots in P1'),
         const Padding(
           padding: EdgeInsets.fromLTRB(4, 0, 4, 10),
           child: Text('Free. One for your household, plus one for each visitor you\'ve invited. '
@@ -307,20 +307,13 @@ class _ReserveSheetState extends State<_ReserveSheet> {
                 style: TextStyle(fontSize: 12, color: Color(0xFF667085))),
           ),
         const SizedBox(height: 16),
-        Row(children: [
-          for (final (id, name) in const [('P1', 'By the clubhouse'), ('P2', 'By the market')]) ...[
-            Expanded(
-              child: _LotOption(
-                id: id,
-                name: name,
-                free: widget.lots.where((l) => l['id'] == id).map((l) => l['free'] as int).firstOrNull,
-                selected: _lot == id,
-                onTap: () => setState(() => _lot = id),
-              ),
-            ),
-            if (id == 'P1') const SizedBox(width: 10),
-          ],
-        ]),
+        _LotOption(
+          id: 'P1',
+          name: 'By the clubhouse',
+          free: widget.lots.where((l) => l['id'] == 'P1').map((l) => l['free'] as int).firstOrNull,
+          selected: _lot == 'P1',
+          onTap: () => setState(() => _lot = 'P1'),
+        ),
         const SizedBox(height: 16),
         const Text('Starts', style: TextStyle(fontWeight: FontWeight.w600)),
         const SizedBox(height: 6),

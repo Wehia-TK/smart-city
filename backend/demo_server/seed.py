@@ -14,7 +14,7 @@ BUILDING_FLOORS = {**{b: 4 for b in "ABCDEFGHIJKL"}, **{b: 8 for b in "MNOPQRSTU
 VILLAS = 14
 UNITS_PER_FLOOR = 2
 DEMO_PASSWORD = "demo123"
-SCHEMA = 6                       # bump when the data shape changes; older data files are re-seeded
+SCHEMA = 7                       # bump when the data shape changes; older data files are re-seeded
 
 # Courts open 08:00-23:00 in one-hour slots. Prices in EGP per hour.
 FACILITIES = [
@@ -59,16 +59,19 @@ MEMBER_COURT_DISCOUNT = 0.2
 
 # Parking. Every apartment has one assigned underground space under its building, every villa
 # its own driveway; nobody reserves those. On top of that:
-#   - gated lots P1/P2: free to use, but the barrier only opens for a reservation inside that
-#     lot. Each unit may hold 1 reservation for the household and 1 per active visitor pass.
+#   - gated lot P1 (the scale model's 4 sensed spots): free to use, but the barrier only opens
+#     for a reservation inside it. Each unit may hold 1 reservation for the household and 1 per
+#     active visitor pass.
 #   - open lot P3 by the main gate: no barrier, no reservation, first come first served.
-LOTS = {"P1": "Parking P1 · by the clubhouse", "P2": "Parking P2 · by the market"}
+LOTS = {"P1": "Parking P1 · by the clubhouse"}
 OPEN_LOTS = {"P3": "Visitor parking P3 · by the main gate"}
-LOT_SIZES = {"P1": 12, "P2": 12, "P3": 32}
+LOT_SIZES = {"P1": 4, "P3": 32}
 
 # ESP32 nodes and the modules they host. A module is addressed as "<kind>-<location>"; the scan
-# location (gate / P1 / P2) picks the barrier. Keys come from SC_DEVICE_KEYS, see devices.py.
-DEVICES = {"gate-node-01": {"modules": ["barrier-gate", "barrier-P1", "barrier-P2"]}}
+# location (gate / P1) picks the barrier; "spots" are the parking spots the node senses.
+# Keys come from SC_DEVICE_KEYS, see devices.py.
+DEVICES = {"gate-node-01": {"modules": ["barrier-gate", "barrier-P1"],
+                            "spots": ["P1-01", "P1-02", "P1-03", "P1-04"]}}
 PARKING_EARLY_MIN = 15           # the gate accepts a reservation this many minutes before it starts
 
 # Monthly compound service charge (security, cleaning, landscaping), billed on the 1st.
@@ -157,7 +160,8 @@ def seed_data():
          "status": "approved", "created_at": now - 7200, "decided_at": now - 7150, "decided_by": "Omar Hassan"},
     ]
 
-    parking = [{"id": f"{zone}-{i:02d}", "zone": zone, "occupied": rng.random() < 0.5, "updated_at": now}
+    parking = [{"id": f"{zone}-{i:02d}", "zone": zone, "occupied": zone in OPEN_LOTS and rng.random() < 0.5,
+                "updated_at": now}
                for zone, n in LOT_SIZES.items() for i in range(1, n + 1)]
 
     home = {code: home_defaults() for code in units}
@@ -247,12 +251,12 @@ def seed_data():
 
     # Another unit's household reservation, so the lot shows a reserved spot.
     reservations = [
-        {"id": "r-seed1", "unit": "A-101", "lot": "P2", "spot": "P2-03", "user_id": "u-mariam", "user_name": "Mariam Adel",
+        {"id": "r-seed1", "unit": "A-101", "lot": "P1", "spot": "P1-03", "user_id": "u-mariam", "user_name": "Mariam Adel",
          "pass_id": None, "guest_name": "", "plate": "", "start": now - 1800, "end": now + 3 * 3600,
          "status": "reserved", "entries": 0, "created_at": now - 1800},
     ]
     for s in parking:
-        if s["id"] == "P2-03":
+        if s["id"] == "P1-03":
             s["occupied"] = False
 
     return {"schema": SCHEMA, "charges": charges, "payments": payments, "maintenance": maintenance,

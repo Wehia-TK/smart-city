@@ -10,43 +10,30 @@
 
 ## Design rules for every station
 
-- **One ESP32 DevKit (30-pin) per station.** It connects straight to Azure IoT Hub over MQTT/TLS.
+- **One ESP32 DevKit (30-pin) per station**, except the access node, which runs the main gate and parking P1 on one board. It connects straight to Azure IoT Hub over MQTT/TLS.
 - **Analog sensors go on ADC1 only** (GPIO 32–39). ADC2 doesn't work while WiFi is on.
 - **No 220 V anywhere in the demo.** The loads are 5 V/12 V (LEDs, fan, pump), so nothing on the bench is dangerous to touch. The relay boards are the same ones that would switch real loads.
 - **Safety logic runs on the node:** gate beam interlock, traffic-light interlock, gas buzzer, and pump max-run timer.
 
 ---
 
-## 1. Gate & access (`gate-01`)
+## 1 + 2. Access node: main gate + parking P1 (`gate-node-01`)
 
-The barrier opens when the app or the guard grants access. The IR beam stops it closing on a car, and a guard button opens it locally.
+One ESP32 runs both barriers and P1's four sensed spots (`firmware/compound-node/`, schematic in `hardware/access-node/`). Each barrier has an IR sensor in the road under the arm (it never lowers onto a car) and one on the inside (a leaving car lifts it with no scan). Each spot has an IR sensor and an RGB LED (red = taken, green = free). P1 is the compound's only gated lot.
 
 | Part | Qty | Unit | Total | Shop |
 |---|---|---|---|---|
 | ESP32 dev board 30-pin (WiFi + BT) | 1 | 260 | 260 | F |
-| MG996R metal-gear servo (barrier arm) | 1 | 180 | 180 | F |
-| IR obstacle sensor (the "beam": car under the barrier) | 1 | 25 | 25 | M |
-| 22 mm momentary push button (guard's local open) | 1 | 50 | 50 | M |
-| LCD 16×2 with I2C ("Welcome · C-302") | 1 | 119 | 119 | F |
-| Red + green 5 mm LEDs, buzzer 5 V | 1 set | 12 | 12 | F |
-| **Subtotal** | | | **646** | |
+| SG90 micro servo (gate arm and P1 arm; the arms are light wooden sticks) | 2 | 75 | 150 | M |
+| TCRT5000 IR module (4 spots, 2 under the arms, 2 exits) | 8 | 30 | 240 | M |
+| 5 mm RGB LED, diffused, common cathode (one per spot + 1 spare) | 5 | 5 | 25 | est. |
+| 1000 µF 16 V electrolytic capacitor (across the servo supply) | 1 | 2.5 | 3 | M |
+| 5 V 2 A adapter, barrel jack (servo supply) | 1 | 75 | 75 | M |
+| **Subtotal** | | | **753** | |
+| *Later:* 22 mm push button (guard's local open) + LCD 16×2 I2C ("Welcome · C-302") | 1 set | 169 | 169 | M/F |
 | *Optional:* ESP32-CAM (OV2640) + CAM-MB USB programmer, for a camera at the gate instead of the laptop webcam | 1 | 570 | 570 | M |
 
-## 2. Smart parking + lot barrier (`parking-01`)
-
-Spot sensors for a scale-model lot (4 spots shown), plus the P1 barrier that only lifts for a reservation.
-
-| Part | Qty | Unit | Total | Shop |
-|---|---|---|---|---|
-| ESP32 dev board | 1 | 260 | 260 | F |
-| HC-SR04 ultrasonic sensor (one per spot) | 4 | 40 | 160 | M |
-| SG90 micro servo (lot barrier) | 1 | 75 | 75 | M |
-| Red/green LED per spot (free/occupied) | 8 | 1 | 8 | F |
-| **Subtotal** | | | **503** | |
-
-> **Gate and parking on one ESP32 (`gate-node-01`).** The first software step runs the main gate barrier and the P1/P2 lot barriers from a single board (`firmware/compound-node/`). That drops one ESP32 (−260) and adds one more SG90 for the P2 barrier (+75), so §1 + §2 cost **964** instead of 1,149. Power the three servos from a 5 V supply of at least 3 A (the MG996R alone can draw about 2.5 A stalled). The gate's IR beam, guard button and LCD stay on this node as later modules.
-
-> HC-SR04 echo pins output 5 V. Add a 1 kΩ / 2 kΩ divider on each one before it reaches the ESP32 (3.3 V).
+> Power the servos from a separate 5 V supply of at least 2 A, never from the ESP32. Two SG90s are plenty for ice-cream-stick arms; an MG996R (180, F; about 2.5 A stalled, so a 3 A supply) is only worth it for a heavy arm. Prices for this node were rechecked at Makers on 2026-11-23. Power the IR modules from the ESP32's 3.3 V so their outputs are safe for its inputs. LED resistors come from the assortment in §9: 220 Ω on each red leg, 100-150 Ω on each green leg; the blue leg is not connected.
 
 ## 3. Environmental monitoring (`env-01`)
 
@@ -142,8 +129,7 @@ Software only: a schedule plus reminders. **0 EGP.**
 
 | Module | EGP |
 |---|---|
-| 1. Gate & access | 646 |
-| 2. Parking + lot barrier | 503 |
+| 1 + 2. Access node (gate + P1) | 753 |
 | 3. Environment | 701 |
 | 4. Unit control + energy | 719 |
 | 5. Street lights | 361 |
@@ -151,14 +137,13 @@ Software only: a schedule plus reminders. **0 EGP.**
 | 7. Irrigation | 450 |
 | 8. Waste | 0 |
 | 9. Shared power & wiring | 1,410 |
-| **All stations** | **5,116** |
+| **All stations** | **4,720** |
 | Spares: 2 extra ESP32s + ~10% for burnt/missing parts | ~1,050 |
-| **Budget to plan for** | **≈ 6,200 EGP** |
+| **Budget to plan for** | **≈ 5,750 EGP** |
 
 **Ways to spend less:**
 
 - Street and traffic lights on one ESP32: −260
-- Gate and parking on one ESP32: −185 (see the note under §2)
 - DHT11 instead of DHT22: −240
 - Keep the laptop webcam instead of an ESP32-CAM: the ESP32-CAM isn't included in the total anyway
 
@@ -170,4 +155,4 @@ Software only: a schedule plus reminders. **0 EGP.**
 
 - Both shops sell the same ESP32 30-pin board (260–280). Order everything from one shop to pay delivery once.
 - Future Electronics is next to Ain Shams Engineering in Abbassia, so you can pick up in person.
-- Test every ESP32 and HC-SR04 the day it arrives. These are the parts most likely to be dead on arrival.
+- Test every ESP32 and IR module the day it arrives. These are the parts most likely to be dead on arrival.

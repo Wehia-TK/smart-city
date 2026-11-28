@@ -416,8 +416,10 @@ def pass_qr(pid):
 def gate_scan():
     body = request.get_json(force=True)
     token = body.get("token", "")
+    location = body.get("location") or "gate"
+    if location not in ("gate", "clubhouse", *LOTS):
+        return jsonify(error="Unknown scanner location"), 400   # never fall through to the main gate
     with lock:
-        location = body.get("location")
         if location == "clubhouse":
             result, barrier_at = _clubhouse_checkin(token), None
         elif location in LOTS:
@@ -464,7 +466,8 @@ def require_device(fn):
 @app.get("/api/device/<device>/poll")
 @require_device
 def device_poll(device):
-    return jsonify(commands=transport.take_commands(device))
+    spots, faults = devices.parse_node_report(device, request.args.get("spots"), request.args.get("faults"))
+    return jsonify(commands=transport.take_commands(device, spots=spots, faults=faults))
 
 
 @app.post("/api/device/<device>/ack")
@@ -738,29 +741,70 @@ def home_set():
 
 # --------------------------------------------------------------------------- live mock telemetry
 
+NODE_CACHE_S = 2
+NODE_CACHE = {}   # device -> (fetched_at, state): bounds Redis reads however many viewers poll
+
+
+def cached_node_state(device):
+    hit = NODE_CACHE.get(device)
+    if hit and time.time() - hit[0] < NODE_CACHE_S:
+        return hit[1]
+    try:
+        state = devices.node_state(transport, device)
+    except Exception as exc:          # Redis trouble: treat the node as offline, never fail the request
+        store_failed(exc)
+        state = {"spots": {}, "faults": []}
+    NODE_CACHE[device] = (time.time(), state)
+    return state
+
+
+def node_reports():
+    """Live spot states and barrier faults from every node that has them."""
+    spots, faults = {}, set()
+    for device, cfg in devices.DEVICES.items():
+        if cfg.get("spots") or cfg.get("modules"):
+            state = cached_node_state(device)
+            spots.update(state["spots"])
+            faults.update(state["faults"])
+    return spots, faults
+
+
+def effective_spot(s, held, live):
+    """(occupied, sensor) for one spot: P1 follows its IR sensor while the node is online and falls
+    back to "a reservation has entered" otherwise; the open lots are simulated."""
+    if s["zone"] in OPEN_LOTS:
+        return s["occupied"], "simulated"
+    if s["id"] in live:
+        return live[s["id"]], "live"
+    r = held.get(s["id"])
+    return bool(r and r["entries"] > 0), "offline"
+
+
 @app.get("/api/parking")
 @require()
 def parking():
-    """Spot sensors (simulated). Reserved spots are held empty until their car enters through
-    the lot gate; everything else comes and goes at random."""
+    """Spot states: live sensors for P1, simulated cars coming and going in the open lot P3."""
     held = {r["spot"]: r for r in DB["reservations"] if reservation_status(r) in LIVE}
+    live, faults = node_reports()
     with lock:
         for s in DB["parking"]:
-            r = held.get(s["id"])
-            if r:
-                s["occupied"] = r["entries"] > 0
-            elif random.random() < 0.04:
+            if s["zone"] in OPEN_LOTS and random.random() < 0.04:
                 s["occupied"] = not s["occupied"]
                 s["updated_at"] = now()
     own = g.user.get("unit")
-    spots = [{**s, "reserved": s["id"] in held, "mine": s["id"] in held and held[s["id"]]["unit"] == own}
-             for s in DB["parking"]]
+    spots = []
+    for s in DB["parking"]:
+        occupied, sensor = effective_spot(s, held, live)
+        spots.append({**s, "occupied": occupied, "sensor": sensor, "reserved": s["id"] in held,
+                      "mine": s["id"] in held and held[s["id"]]["unit"] == own})
     free = sum(1 for s in spots if not s["occupied"] and not s["reserved"])
     lots = [{"id": k, "name": v, "gated": k in LOTS,
              "free": sum(1 for s in spots if s["zone"] == k and not s["occupied"] and not s["reserved"]),
              "total": sum(1 for s in spots if s["zone"] == k),
-             "reserved": sum(1 for s in spots if s["zone"] == k and s["reserved"])} for k, v in {**LOTS, **OPEN_LOTS}.items()]
-    return jsonify(spots=spots, free=free, total=len(spots), lots=lots, home=home_spot(own) if own else None)
+             "reserved": sum(1 for s in spots if s["zone"] == k and s["reserved"]),
+             "barrier_fault": f"barrier-{k}" in faults} for k, v in {**LOTS, **OPEN_LOTS}.items()]
+    return jsonify(spots=spots, free=free, total=len(spots), lots=lots, home=home_spot(own) if own else None,
+                   gate_barrier_fault="barrier-gate" in faults)
 
 
 def home_spot(unit):
@@ -814,7 +858,7 @@ def reserve_spot():
     if lot in OPEN_LOTS:
         return jsonify(error=f"{lot} is open parking: no reservation needed, just drive in"), 400
     if lot not in LOTS:
-        return jsonify(error="Choose P1 or P2"), 400
+        return jsonify(error="Choose P1"), 400
     try:
         hours = int(body.get("hours", 2))
         start_in = float(body.get("start_in_hours", 0))
@@ -827,6 +871,7 @@ def reserve_spot():
     unit = g.user["unit"]
     start = now() + int(start_in * 3600)
     end = start + hours * 3600
+    sensed, _ = node_reports()          # read before taking the lock: it may call Redis
     with lock:
         live = [r for r in DB["reservations"] if r["unit"] == unit and reservation_status(r) in LIVE]
         visitor = None
@@ -844,11 +889,13 @@ def reserve_spot():
                                  "Reserve extra spots for your visitors instead."), 409
         busy = {r["spot"] for r in DB["reservations"] if reservation_status(r) in LIVE
                 and r["start"] < end and start < r["end"]}
-        # Starting now: the spot must also be physically empty. Later: it's held empty from now on.
+        # Starting now: the spot must also be physically empty (live sensor when the node is online).
+        # Later: it's held empty from now on.
+        held = {r["spot"]: r for r in DB["reservations"] if reservation_status(r) in LIVE}
         spot = next((s["id"] for s in DB["parking"] if s["zone"] == lot and s["id"] not in busy
-                     and (start_in > 0 or not s["occupied"])), None)
+                     and (start_in > 0 or not effective_spot(s, held, sensed)[0])), None)
         if not spot:
-            return jsonify(error=f"{lot} is full for that time. Try the other lot."), 409
+            return jsonify(error=f"{lot} is full for that time."), 409
         r = {"id": uuid.uuid4().hex[:8], "unit": unit, "lot": lot, "spot": spot, "user_id": g.user["id"],
              "user_name": g.user["name"], "pass_id": visitor["id"] if visitor else None,
              "guest_name": visitor["name"] if visitor else "", "plate": visitor["plate"] if visitor else "",

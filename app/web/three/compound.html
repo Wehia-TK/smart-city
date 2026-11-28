@@ -152,8 +152,7 @@ const ROADS = [
   { x1: 92, x2: 98, z1: -56, z2: -RB.r + 1 },                   // north arm to the crescent
   { x1: 92, x2: 98, z1: RB.r - 1, z2: 56 },                     // south arm to the crescent
   { x1: 43, x2: 61, z1: -23, z2: -9, lot: true },               // parking P1
-  { x1: 43, x2: 61, z1: 9, z2: 23, lot: true },                 // parking P2
-  { x1: 41, x2: 43, z1: -18, z2: -14 }, { x1: 41, x2: 43, z1: 14, z2: 18 },   // lot entrances
+  { x1: 41, x2: 43, z1: -18, z2: -14 },                        // lot entrance
   { x1: -87, x2: -71, z1: 10, z2: 54.5, lot: true },              // open visitor lot P3 (no reservation)
   { x1: -81.5, x2: -76.5, z1: 4.6, z2: 10 },                    // P3 entrance
 ];
@@ -706,11 +705,11 @@ label(scene, 'Phase 1', -20, 17, 0, 3.2, { color: '#ffffff', bg: 'rgba(15,118,11
 // ================================================================ parking lots (live)
 const spotIds = [], lotLines = [];
 const spotId = (zone, i) => `${zone}-${String(i + 1).padStart(2, '0')}`;
-for (const [name, cx, cz] of [['P1', 52, -16], ['P2', 52, 16]]) {
-  for (let i = 0; i < 12; i++) {
-    const row = Math.floor(i / 6), col = i % 6;
-    const x = cx - 6.5 + col * 2.6, z = cz + (row === 0 ? -3.4 : 3.4);
-    spotIds.push({ id: spotId(name, i), zone: name, x, z, ry: row === 0 ? 0 : Math.PI, sry: 0 });
+// P1 is the scale model's only gated lot: 4 spots in one row, each with an IR sensor on the real node.
+for (const [name, cx, cz] of [['P1', 52, -16]]) {
+  for (let i = 0; i < 4; i++) {
+    const x = cx - 3.9 + i * 2.6, z = cz - 3.4;
+    spotIds.push({ id: spotId(name, i), zone: name, x, z, ry: 0, sry: 0 });
     lotLines.push(matrixOf(x - 1.3, 0.045, z), matrixOf(x + 1.3, 0.045, z));
   }
   label(scene, `Parking ${name}`, cx, 4.6, cz, 2.2);
@@ -745,7 +744,7 @@ for (const [, [bx, bz, , front]] of Object.entries(BUILDINGS)) {
 }
 // Gated lots: a barrier at each entrance (x 41-43) that only lifts for a reservation in that lot.
 const lotBooms = {};
-for (const [name, z, dir] of [['P1', -18.3, 1], ['P2', 18.3, -1]]) {
+for (const [name, z, dir] of [['P1', -18.3, 1]]) {
   box(0.5, 1.2, 0.5, 0x334155, 42, 0.6, z);
   box(0.35, 1.1, 0.3, 0xf59e0b, 40.9, 0.55, z - dir * 0.2);          // QR reader pedestal
   box(0.3, 0.3, 0.05, 0x0f172a, 40.9, 1.0, z - dir * 0.2 - 0.16);
@@ -824,7 +823,7 @@ const WALKS = [
   [[-62, 36.6], [-62, 27], [-42.8, 27], [-42.8, 6.4]],              // J
   [[72, -43.6], [72, -38.5], [59, -38.5], [59, -30], CLUB_DOOR],    // K -> clubhouse
   [[52, -9], [52, -30], CLUB_DOOR],                                  // parking P1 -> clubhouse
-  [[72, 43.6], [72, 38.5], [59, 38.5], [59, 31], [52, 31], [52, 9]], // L -> market -> P2
+  [[72, 43.6], [72, 38.5], [59, 38.5], [59, 31], [52, 31]],          // L -> market
   [[130, -41.6], [130, -37.5], [145, -37.5], [145, -6.4]],           // S
   [[160, -41.6], [160, -37.5], [175, -37.5], [175, -6.4]],           // T
   [[190, -41.6], [190, -37.5], [204, -37.5], [204, -13.5]],          // U
@@ -1633,7 +1632,7 @@ addEventListener('message', e => {
   if (msg.type === 'reset_view') { const v = homeView(); flyTo(v.pos, v.target, 900, () => (controls.autoRotate = true)); }
   if (msg.type === 'night') setNight(!!msg.value);
   if (msg.type === 'focus') {
-    const spot = { gate: [GX - 6, 2], clubhouse: [60, -28], P1: [47, -16], P2: [47, 16], P3: [-79, 30] }[msg.target];
+    const spot = { gate: [GX - 6, 2], clubhouse: [60, -28], P1: [47, -16], P3: [-79, 30] }[msg.target];
     if (spot) {
       const target = new THREE.Vector3(spot[0], 0, spot[1]);
       const k = innerWidth < innerHeight ? 1.5 : 1;
