@@ -5,7 +5,7 @@ One ESP32 that runs the **main gate** and the compound's only gated lot, **P1**:
 - both barrier arms lift for a granted QR scan in the app;
 - an IR sensor in the road under each arm stops it lowering onto a car;
 - an IR sensor on the inside of each barrier lets a leaving car out with no scan;
-- P1's four spots each have an IR sensor and a red/green LED, and the app shows which are taken.
+- P1's four spots each have an IR sensor and an RGB LED (red = taken, green = free), and the app shows which are taken.
 
 Designs: `docs/superpowers/specs/2026-11-22-esp32-parking-barrier-design.md` (the barrier link) and `docs/superpowers/specs/2026-11-23-access-node-design.md` (sensors, LEDs, interlocks). Schematic: `hardware/access-node/`.
 
@@ -37,13 +37,13 @@ Flashing is done with `arduino-cli` (or the Arduino IDE):
 | IR gate exit (inside) | GPIO 27 | |
 | IR P1 exit (inside) | GPIO 15 | |
 | IR spot P1-01 / 02 / 03 / 04 | GPIO 32 / 33 / 13 / 14 | |
-| LED P1-01 green / red | GPIO 23 / 22 | each LED: pin → resistor → LED → GND |
-| LED P1-02 green / red | GPIO 19 / 4 | |
-| LED P1-03 green / red | GPIO 16 (RX2) / 17 (TX2) | |
-| LED P1-04 green / red | GPIO 5 / 2 | GPIO 2 also lights the board's blue LED |
+| RGB LED P1-01 green / red leg | GPIO 23 / 22 | each leg: pin → resistor → leg; long leg (cathode) → GND |
+| RGB LED P1-02 green / red leg | GPIO 19 / 4 | |
+| RGB LED P1-03 green / red leg | GPIO 16 (RX2) / 17 (TX2) | |
+| RGB LED P1-04 green / red leg | GPIO 5 / 2 | GPIO 2 also lights the board's blue LED |
 
 - **IR modules (TCRT5000):** VCC to the ESP32's **3V3** (not 5 V, so the output is safe), GND to GND, DO to the pin above. DO goes LOW when something is in front of the sensor.
-- **LED resistors:** 220 Ω for red. A true green LED (3 V) is dim at 3.3 V: use 100-150 Ω for it, or 220 Ω for a yellow-green one.
+- **Spot LEDs:** one 5 mm RGB LED per spot, **common cathode**: the long leg to GND, the blue leg left unconnected. Each colour leg needs its own resistor: 220 Ω on red, 100-150 Ω (e.g. 120 Ω) on green, which drops about 3 V and is dim through 220 Ω. A common-anode RGB LED needs inverted firmware and must not go on GPIO 2, so don't use one without changing the code.
 - **Servos:** both are SG90s, which easily lift a light model arm (an ice-cream stick). Power them from a **separate 5 V supply of at least 2 A**, never from the ESP32's USB, 5 V or 3V3 pins. Put a 470-1000 µF capacitor across that supply near the servos.
 - **Join all the grounds:** servo supply, ESP32, sensors, LED cathodes.
 - Spare pins: GPIO 12 (must stay low at boot, leave it free), 34, 35, 36 (VP), 39 (VN). Analog sensors added later must use ADC1 pins (GPIO 32-39), because ADC2 stops working while WiFi is on.

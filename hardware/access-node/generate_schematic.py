@@ -74,9 +74,9 @@ def pin_end(sym_x, sym_y, p, rot=0):
     return sym_x + dx, sym_y + dy
 
 
-def place(name, ref, value, x, y, pins, rot=0, ref_at=(0, -6), val_at=(0, 6), just="", hide_ref=False):
+def place(name, ref, value, x, y, pins, rot=0, ref_at=(0, -6), val_at=(0, 6), just="", hide_ref=False, unit=1):
     j = f' (justify {just})' if just else ""
-    s = (f'(symbol (lib_id "SC:{name}") (at {mm(x)} {mm(y)} {rot}) (unit 1) (exclude_from_sim no) (in_bom yes) '
+    s = (f'(symbol (lib_id "SC:{name}") (at {mm(x)} {mm(y)} {rot}) (unit {unit}) (exclude_from_sim no) (in_bom yes) '
          f'(on_board yes) (dnp no) (uuid "{U()}")\n')
     s += (f'(property "Reference" "{ref}" (at {mm(x + ref_at[0])} {mm(y + ref_at[1])} 0) '
           f'(effects (font (size 1.27 1.27)){j}{" (hide yes)" if hide_ref else ""}))\n')
@@ -84,7 +84,7 @@ def place(name, ref, value, x, y, pins, rot=0, ref_at=(0, -6), val_at=(0, 6), ju
     s += f'(property "Footprint" "" (at {mm(x)} {mm(y)} 0) {FH})\n(property "Datasheet" "" (at {mm(x)} {mm(y)} 0) {FH})\n'
     for p in pins:
         s += f'(pin "{p[0]}" (uuid "{U()}"))\n'
-    s += f'(instances (project "{PROJECT}" (path "/{ROOT}" (reference "{ref}") (unit 1))))\n)\n'
+    s += f'(instances (project "{PROJECT}" (path "/{ROOT}" (reference "{ref}") (unit {unit}))))\n)\n'
     ITEMS.append(s)
 
 
@@ -144,11 +144,27 @@ lib_symbol("TCRT5000_DO_right", "IR", (-4, 5, 4, -5), IR_L)
 lib_symbol("TCRT5000_DO_left", "IR", (-4, 5, 4, -5), IR_R)
 R_PINS = [pin("1", "~", -4, 0, 0, 2), pin("2", "~", 4, 0, 180, 2)]
 lib_symbol("R", "R", (-2, 0.7, 2, -0.7), R_PINS, bare=True)
-LED_PINS = [pin("1", "A", -4, 0, 0, 2), pin("2", "K", 4, 0, 180, 2)]
-lib_symbol("LED", "D", (0, 0, 0, 0), LED_PINS,
-           '(polyline (pts (xy -1.27 1.27) (xy -1.27 -1.27) (xy 1.27 0) (xy -1.27 1.27)) (stroke (width 0.254) (type default)) (fill (type none))) '
-           '(polyline (pts (xy 1.27 1.27) (xy 1.27 -1.27)) (stroke (width 0.254) (type default)) (fill (type none))) '
-           '(polyline (pts (xy -2.54 0) (xy 2.54 0)) (stroke (width 0) (type default)) (fill (type none)))', bare=True)
+# 5 mm RGB LED, common cathode, drawn as two units that share the cathode pin (like a dual op-amp):
+# unit A = red diode (pin 1 R, pin 2 K, pin 4 B with a no-connect), unit B = green diode (pin 3 G, pin 2 K).
+RGB_A = [pin("1", "R", -4, 0, 0, 2), pin("2", "K", 4, 0, 180, 2), pin("4", "B", 0, 3, 270, 2)]
+RGB_B = [pin("3", "G", -4, 0, 0, 2), pin("2", "K", 4, 0, 180, 2)]
+_DIODE = ('(polyline (pts (xy -1.27 1.27) (xy -1.27 -1.27) (xy 1.27 0) (xy -1.27 1.27)) (stroke (width 0.254) (type default)) (fill (type none))) '
+          '(polyline (pts (xy 1.27 1.27) (xy 1.27 -1.27)) (stroke (width 0.254) (type default)) (fill (type none))) '
+          '(polyline (pts (xy -2.54 0) (xy 2.54 0)) (stroke (width 0) (type default)) (fill (type none)))')
+
+
+def _unit_pins(ps):
+    return "".join(f'(pin {k} line (at {lmm(px)} {lmm(py)} {a}) (length {lmm(ln)}) (name "{nm}" {F}) (number "{n}" {F}))\n'
+                   for n, nm, px, py, a, ln, k, _ in ps)
+
+
+LIBS["LED_RGB_CC"] = (
+    '(symbol "SC:LED_RGB_CC" (pin_numbers hide) (pin_names (offset 0) hide) (exclude_from_sim no) (in_bom yes) (on_board yes)\n'
+    f'(property "Reference" "D" (at 0 2.54 0) {F})\n(property "Value" "LED_RGB_CC" (at 0 -2.54 0) {F})\n'
+    f'(property "Footprint" "" (at 0 0 0) {FH})\n(property "Datasheet" "" (at 0 0 0) {FH})\n'
+    f'(property "Description" "5 mm RGB LED, common cathode (R, K, G, B)" (at 0 0 0) {FH})\n'
+    f'(symbol "LED_RGB_CC_1_1" {_DIODE}\n{_unit_pins(RGB_A)})\n'
+    f'(symbol "LED_RGB_CC_2_1" {_DIODE}\n{_unit_pins(RGB_B)})\n)\n')
 SERVO_PINS = [pin("1", "SIG", -8, 2, 0, 4), pin("2", "+5V", -2, -8, 90, 4), pin("3", "GND", 2, -8, 90, 4)]
 lib_symbol("Servo", "M", (-4, 4, 4, -4), SERVO_PINS)
 J_PINS = [pin("1", "+5V", -2, -5, 90, 2), pin("2", "GND", 2, -5, 90, 2)]
@@ -210,11 +226,12 @@ fan_out(links, "left")
 
 # ------------------------------------------------------------------ right: LEDs, servos, the P1 exit sensor
 right_parts = [  # (ESP pin, kind, ref/label)
-    ("D23", "led", ("R1", "D1", "green P1-01")), ("D22", "led", ("R2", "D2", "red P1-01")),
-    ("D21", "servo", ("M1", "Servo, main gate (SG90)")), ("D19", "led", ("R3", "D3", "green P1-02")),
-    ("D18", "servo", ("M2", "Servo, P1 barrier (SG90)")), ("D5", "led", ("R7", "D7", "green P1-04")),
-    ("TX2/17", "led", ("R6", "D6", "red P1-03")), ("RX2/16", "led", ("R5", "D5", "green P1-03")),
-    ("D4", "led", ("R4", "D4", "red P1-02")), ("D2", "led", ("R8", "D8", "red P1-04")),
+    # led: (resistor, RGB LED ref, spot, channel)
+    ("D23", "led", ("R1", "D1", "P1-01", "green")), ("D22", "led", ("R2", "D1", "P1-01", "red")),
+    ("D21", "servo", ("M1", "Servo, main gate (SG90)")), ("D19", "led", ("R3", "D2", "P1-02", "green")),
+    ("D18", "servo", ("M2", "Servo, P1 barrier (SG90)")), ("D5", "led", ("R7", "D4", "P1-04", "green")),
+    ("TX2/17", "led", ("R6", "D3", "P1-03", "red")), ("RX2/16", "led", ("R5", "D3", "P1-03", "green")),
+    ("D4", "led", ("R4", "D2", "P1-02", "red")), ("D2", "led", ("R8", "D4", "P1-04", "red")),
     ("D15", "ir", ("IR8", "TCRT5000 - P1 exit (inside)")),
 ]
 SLOT = {"led": 8, "servo": 20, "ir": 24}
@@ -225,10 +242,16 @@ links = []
 for pname, kind, info in right_parts:
     if kind == "led":
         yc = start + 3
-        rref, dref, label = info
-        place("R", rref, "220", x0 + 4, yc, R_PINS, ref_at=(0, -2), val_at=(0, 2))
-        place("LED", dref, f"LED {label}", x0 + 12, yc, LED_PINS, ref_at=(0, -2), val_at=(7, 0), just="left")
-        power("GND", *pin_end(x0 + 12, yc, LED_PINS[1]))
+        rref, dref, spot, channel = info
+        red = channel == "red"
+        upins = RGB_A if red else RGB_B
+        place("R", rref, "220" if red else "120", x0 + 4, yc, R_PINS, ref_at=(0, -2), val_at=(0, 2))
+        place("LED_RGB_CC", dref, f"RGB LED {spot}", x0 + 12, yc, upins, ref_at=(-1, 2), val_at=(7, 0),
+              just="left", unit=1 if red else 2)
+        text(channel, x0 + 19, yc + 1)
+        power("GND", *pin_end(x0 + 12, yc, upins[1]))
+        if red:
+            no_connect(*pin_end(x0 + 12, yc, RGB_A[2]))
         links.append((esp(pname), (x0, yc)))
     elif kind == "servo":
         ys_ = start + 6
@@ -295,7 +318,9 @@ text("Access node (gate-node-01): main gate + parking P1\n"
      "- Interlock sensors (IR5, IR6) sit beside the path of each arm, where they see a car but not the\n"
      "  lowered arm. Exit sensors (IR7, IR8) sit on the inside, before the arm.\n"
      "- D2 also drives the board's blue LED; the LED + resistor to GND keep it low at boot (needed to flash).\n"
-     "- R1-R8 are 220 ohm. For a true (3 V) green LED use 100-150 ohm on the green ones (R1, R3, R5, R7).",
+     "- D1-D4 are 5 mm RGB LEDs, common cathode, one per spot. Each is drawn as two halves sharing the\n"
+     "  cathode: A = red diode, B = green diode. Long leg (K) to GND; blue leg not connected.\n"
+     "- Red legs through 220 ohm (R2, R4, R6, R8); green legs through 120 ohm, anything 100-150 (R1, R3, R5, R7).",
      18, 12)
 
 sch = (f'(kicad_sch (version 20231120) (generator "eeschema") (generator_version "8.0") (uuid "{ROOT}") (paper "A3")\n'
