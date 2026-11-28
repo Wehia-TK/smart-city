@@ -30,7 +30,7 @@ Flashing is done with `arduino-cli` (or the Arduino IDE):
 
 | Function | ESP32 pin | Notes |
 |---|---|---|
-| Main gate servo (SG90) | GPIO 21 | signal only; power from the 5 V supply |
+| Main gate servo (MG90S) | GPIO 21 | signal only; power from the Arduino's 5V pin or a 5 V adapter, GND shared with the ESP32 |
 | P1 servo (SG90) | GPIO 18 | signal only |
 | IR under the gate arm | GPIO 25 | |
 | IR under the P1 arm | GPIO 26 | |

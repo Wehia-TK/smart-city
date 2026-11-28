@@ -219,7 +219,7 @@ fan_out(links, "left")
 right_parts = [  # (ESP pin, kind, ref/label)
     # led: (resistor, RGB LED ref, spot, channel)
     ("D23", "led", ("R1", "D1", "P1-01", "green")), ("D22", "led", ("R2", "D1", "P1-01", "red")),
-    ("D21", "servo", ("M1", "Servo, main gate (SG90)")), ("D19", "led", ("R3", "D2", "P1-02", "green")),
+    ("D21", "servo", ("M1", "Servo, main gate (MG90S)")), ("D19", "led", ("R3", "D2", "P1-02", "green")),
     ("D18", "servo", ("M2", "Servo, P1 barrier (SG90)")), ("D5", "led", ("R7", "D4", "P1-04", "green")),
     ("TX2/17", "led", ("R6", "D3", "P1-03", "red")), ("RX2/16", "led", ("R5", "D3", "P1-03", "green")),
     ("D4", "led", ("R4", "D2", "P1-02", "red")), ("D2", "led", ("R8", "D4", "P1-04", "red")),
@@ -307,7 +307,7 @@ for p in ESP_PINS:
 
 # ------------------------------------------------------------------ servo supply, bulk capacitor, power flags
 JX, JY = 156, 176
-place("Supply_5V", "J1", "5 V servo supply, 2 A or more", JX, JY, J_PINS, ref_at=(0, -5), val_at=(0, -7))
+place("Supply_5V", "J1", "Servo 5 V: Arduino Uno 5V pin (or a 5 V 2 A adapter)", JX, JY, J_PINS, ref_at=(0, -5), val_at=(0, -7))
 jv = pin_end(JX, JY, J_PINS[0])
 jg = pin_end(JX, JY, J_PINS[1])
 wire(jv, (jv[0], jv[1] + 2))
@@ -328,9 +328,11 @@ wire((FX, FY), (FX + 4, FY))
 power("PWR_FLAG", FX + 4, FY)
 
 text("Access node (gate-node-01): main gate + parking P1\n"
-     "- The ESP32 is powered by its own USB cable; the servos by the separate 5 V supply J1\n"
-     "  (never from the ESP32's 5V/3V3 pins). C1 sits across J1, close to the servos.\n"
-     "- Every GND symbol is the same wire: J1, ESP32, sensors and LED cathodes all share ground.\n"
+     "- The ESP32 is powered by its own USB cable. The servos run from J1: on the bench, the Arduino Uno's\n"
+     "  5V and GND pins (it only supplies power); for the demo, a 5 V 2 A adapter. Never the ESP32's pins.\n"
+     "  C1 sits across J1, close to the servos, against jitter.\n"
+     "- Every GND symbol is the same wire: J1 (Arduino GND), ESP32, sensors and servos all share ground.\n"
+     "  Without the Arduino GND to ESP32 GND link the servos twitch on their own.\n"
      "- IR modules run from the ESP32's 3V3 so their output is safe for its inputs (LOW = car).\n"
      "  The inputs use internal pull-ups: a missing sensor reads 'no car'.\n"
      "- Interlock sensors (IR5, IR6) sit beside the path of each arm, where they see a car but not the\n"
