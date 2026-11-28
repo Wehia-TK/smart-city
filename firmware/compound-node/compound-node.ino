@@ -21,6 +21,10 @@
 #include "config.h"
 #include "spots.h"
 
+#ifndef LED_COMMON_ANODE   // older config.h files predate this setting: they mean common cathode
+#define LED_COMMON_ANODE 0
+#endif
+
 Barrier gateBarrier, lotP1;
 Barrier* const barriers[] = {&gateBarrier, &lotP1};
 
@@ -170,7 +174,7 @@ void setup() {
                     EXIT_GATE_FITTED ? PIN_EXIT_GATE : -1);
   lotP1.begin(PIN_BARRIER_P1, "barrier-P1", INTERLOCK_P1_FITTED ? PIN_INTERLOCK_P1 : -1,
               EXIT_P1_FITTED ? PIN_EXIT_P1 : -1);
-  spots.begin(SPOT_CONFIG, sizeof(SPOT_CONFIG) / sizeof(SPOT_CONFIG[0]), SPOTS_FITTED);
+  spots.begin(SPOT_CONFIG, sizeof(SPOT_CONFIG) / sizeof(SPOT_CONFIG[0]), SPOTS_FITTED, LED_COMMON_ANODE);
   WiFi.mode(WIFI_STA);
   // List the networks this board can see. If yours is missing, the name is wrong or the network is
   // 5 GHz only (the ESP32 only does 2.4 GHz).

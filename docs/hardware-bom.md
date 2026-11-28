@@ -26,7 +26,7 @@ One ESP32 runs both barriers and P1's four sensed spots (`firmware/compound-node
 | ESP32 dev board 30-pin (WiFi + BT) | 1 | 260 | 260 | F |
 | SG90 micro servo (gate arm and P1 arm; the arms are light wooden sticks) | 2 | 75 | 150 | M |
 | TCRT5000 IR module (4 spots, 2 under the arms, 2 exits) | 8 | 30 | 240 | M |
-| 5 mm RGB LED, diffused, common cathode (one per spot + 1 spare) | 5 | 5 | 25 | est. |
+| 5 mm RGB LED, diffused, common anode (one per spot + 1 spare) | 5 | 5 | 25 | est. |
 | 1000 µF 16 V electrolytic capacitor (across the servo supply) | 1 | 2.5 | 3 | M |
 | 5 V 2 A adapter, barrel jack (servo supply) | 1 | 75 | 75 | M |
 | **Subtotal** | | | **753** | |

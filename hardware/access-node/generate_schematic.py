@@ -149,12 +149,13 @@ lib_symbol("TCRT5000_DO_right", "IR", (-4, 5, 4, -5), IR_L)
 lib_symbol("TCRT5000_DO_left", "IR", (-4, 5, 4, -5), IR_R)
 R_PINS = [pin("1", "~", -4, 0, 0, 2), pin("2", "~", 4, 0, 180, 2)]
 lib_symbol("R", "R", (-2, 0.7, 2, -0.7), R_PINS, bare=True)
-# 5 mm RGB LED, common cathode, 4 pins: 1 R, 2 K (long leg), 3 G, 4 B. Colour legs on the left, K on the right.
+# 5 mm RGB LED, common ANODE, 4 pins: 1 R, 2 A (long leg, to 3V3), 3 G, 4 B. A colour lights when its pin
+# is LOW (firmware: LED_COMMON_ANODE 1). Colour legs (cathodes) on the left, the common anode on the right.
 RGB_PINS = [pin("1", "R", -8, 2, 0, 4), pin("3", "G", -8, 0, 0, 4), pin("4", "B", -8, -2, 0, 4),
-            pin("2", "K", 8, 0, 180, 4)]
-lib_symbol("LED_RGB_4pin_CC", "D", (-4, 4, 4, -4), RGB_PINS,
-           '(polyline (pts (xy -1.27 1.27) (xy -1.27 -1.27) (xy 1.27 0) (xy -1.27 1.27)) (stroke (width 0.254) (type default)) (fill (type none))) '
-           '(polyline (pts (xy 1.27 1.27) (xy 1.27 -1.27)) (stroke (width 0.254) (type default)) (fill (type none)))')
+            pin("2", "A", 8, 0, 180, 4)]
+lib_symbol("LED_RGB_4pin_CA", "D", (-4, 4, 4, -4), RGB_PINS,
+           '(polyline (pts (xy 1.27 1.27) (xy 1.27 -1.27) (xy -1.27 0) (xy 1.27 1.27)) (stroke (width 0.254) (type default)) (fill (type none))) '
+           '(polyline (pts (xy -1.27 1.27) (xy -1.27 -1.27)) (stroke (width 0.254) (type default)) (fill (type none)))')
 SERVO_PINS = [pin("1", "SIG", -8, 2, 0, 4), pin("2", "+5V", -2, -8, 90, 4), pin("3", "GND", 2, -8, 90, 4)]
 lib_symbol("Servo", "M", (-4, 4, 4, -4), SERVO_PINS)
 J_PINS = [pin("1", "+5V", -2, -5, 90, 2), pin("2", "GND", 2, -5, 90, 2)]
@@ -195,13 +196,13 @@ def fan_out(links, side):
 
 
 # ------------------------------------------------------------------ left: 7 IR sensors
-left_sensors = [  # (ESP pin, ref, what)
-    ("D32", "IR1", "spot P1-01"), ("D33", "IR2", "spot P1-02"), ("D25", "IR5", "under the gate arm"),
-    ("D26", "IR6", "under the P1 arm"), ("D27", "IR7", "gate exit (inside)"), ("D14", "IR4", "spot P1-04"),
+left_sensors = [  # (ESP pin, ref, what), in the ESP32's top-to-bottom pin order
+    ("D34", "IR4", "spot P1-04"), ("D32", "IR1", "spot P1-01"), ("D33", "IR2", "spot P1-02"),
+    ("D25", "IR5", "under the gate arm"), ("D26", "IR6", "under the P1 arm"), ("D27", "IR7", "gate exit (inside)"),
     ("D13", "IR3", "spot P1-03"),
 ]
 SLOT_L = 24
-mid = (esp("D32")[1] + esp("D13")[1]) // 2
+mid = (esp("D34")[1] + esp("D13")[1]) // 2
 ys = [mid + SLOT_L * (i - 3) for i in range(len(left_sensors))]
 # column position: outside the outermost track (7 signals need at most 4 tracks)
 col_do_x = esp("EN")[0] - 2 * 2 - 2 * 4 - 4
@@ -221,7 +222,7 @@ right_parts = [  # (ESP pin, kind, ref/label)
     ("D21", "servo", ("M1", "Servo, main gate (SG90)")), ("D19", "led", ("R3", "D2", "P1-02", "green")),
     ("D18", "servo", ("M2", "Servo, P1 barrier (SG90)")), ("D5", "led", ("R7", "D4", "P1-04", "green")),
     ("TX2/17", "led", ("R6", "D3", "P1-03", "red")), ("RX2/16", "led", ("R5", "D3", "P1-03", "green")),
-    ("D4", "led", ("R4", "D2", "P1-02", "red")), ("D2", "led", ("R8", "D4", "P1-04", "red")),
+    ("D4", "led", ("R4", "D2", "P1-02", "red")),
     ("D15", "ir", ("IR8", "TCRT5000 - P1 exit (inside)")),
 ]
 SLOT = {"led": 8, "servo": 20, "ir": 24}
@@ -260,6 +261,16 @@ for pname, kind, info in right_parts:
     start += SLOT[kind]
 fan_out(links, "right")
 
+# P1-04's red leg is on D14 (left side): GPIO 2 would sit high through a common-anode LED and block
+# uploads. Its wire drops just outside the left pins, runs under everything to R8, then on to D4.
+d14x, d14y = esp("D14")
+BOT = 188
+R8X = x0 + 2 * 2 + 2 * 6 + 4 + 18
+wire((d14x, d14y), (d14x - 2, d14y), (d14x - 2, BOT), (R8X - 4, BOT))
+place("R", "R8", "220", R8X, BOT, R_PINS, ref_at=(0, -2), val_at=(0, 2))
+text("P1-04 red", R8X + 5, BOT - 1)
+LED_LINKS.append(("D4", "P1-04", "red", pin_end(R8X, BOT, R_PINS[1])))
+
 # ------------------------------------------------------------------ the four RGB LEDs, one 4-pin part per spot
 # They sit in their own column. Each colour leg runs from its resistor along its own vertical track;
 # wires may cross (no junction dot = no connection) but never overlap or end on another wire.
@@ -279,9 +290,9 @@ pin_of = {"red": RGB_PINS[0], "green": RGB_PINS[1]}
 led_at = {}
 for s, cy in zip(spots, cy_list):
     dref = next(d for d, sp, _, _ in LED_LINKS if sp == s)
-    place("LED_RGB_4pin_CC", dref, f"RGB LED {s} (common cathode)", LX, cy, RGB_PINS,
+    place("LED_RGB_4pin_CA", dref, f"RGB LED {s} (common anode)", LX, cy, RGB_PINS,
           ref_at=(0, -6), val_at=(0, 6))
-    power("GND", *pin_end(LX, cy, RGB_PINS[3]))
+    power("+3V3", *pin_end(LX, cy, RGB_PINS[3]))
     no_connect(*pin_end(LX, cy, RGB_PINS[2]))
     led_at[s] = cy
 # order tracks so the leg going furthest down takes the leftmost track (fewer crossings)
@@ -295,10 +306,10 @@ gl = esp("GND")  # first GND found is the left one; get both explicitly
 left_gnd = pin_end(EX, EY, ESP_PINS[13])
 right_gnd = pin_end(EX, EY, ESP_PINS[16 - 1 + 13])
 v33 = pin_end(EX, EY, ESP_PINS[16 - 1 + 14])
-power("GND", *left_gnd, 90)
+no_connect(*left_gnd)        # both GND pins are the same net on the board; the right one is used
 power("GND", *right_gnd, 270)
 power("+3V3", *v33, 270)
-used = {p for p, _, _ in left_sensors} | {p for p, _, _ in right_parts} | {"GND", "3V3"}
+used = {p for p, _, _ in left_sensors} | {p for p, _, _ in right_parts} | {"GND", "3V3", "D14"}
 for p in ESP_PINS:
     if p[1] not in used:
         no_connect(*pin_end(EX, EY, p))
@@ -333,9 +344,11 @@ text("Access node (gate-node-01): main gate + parking P1\n"
      "  The inputs use internal pull-ups: a missing sensor reads 'no car'.\n"
      "- Interlock sensors (IR5, IR6) sit beside the path of each arm, where they see a car but not the\n"
      "  lowered arm. Exit sensors (IR7, IR8) sit on the inside, before the arm.\n"
-     "- D2 also drives the board's blue LED; the LED + resistor to GND keep it low at boot (needed to flash).\n"
-     "- D1-D4 are 4-pin 5 mm RGB LEDs, common cathode, one per spot: R and G legs through their resistors,\n"
-     "  the long leg (K) to GND, the B leg not connected. Crossing wires without a dot are not connected.\n"
+     "- D1-D4 are 4-pin 5 mm RGB LEDs, COMMON ANODE, one per spot: the long leg (A) to 3V3, R and G legs\n"
+     "  through their resistors to the pins (a colour lights when its pin is LOW), B not connected.\n"
+     "  Firmware: LED_COMMON_ANODE 1. Crossing wires without a dot are not connected.\n"
+     "- GPIO 2 is left free: through a common-anode LED it would sit high at boot and block uploads, so\n"
+     "  P1-04's red leg is on D14 and P1-04's sensor on D34 (input only, the module has its own pull-up).\n"
      "- Red legs through 220 ohm (R2, R4, R6, R8); green legs through 120 ohm, anything 100-150 (R1, R3, R5, R7).",
      18, 12)
 

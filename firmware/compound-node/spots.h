@@ -20,17 +20,22 @@ class Spots {
 
   // fittedCsv: the spots that have a sensor, e.g. "P1-01,P1-03". Others are not read, not reported,
   // and their LEDs stay off (an unconnected input would otherwise flicker between taken and free).
-  void begin(const SpotConfig* cfg, size_t n, const char* fittedCsv) {
+  // commonAnode: true for RGB LEDs whose common (long) leg goes to 3V3; a colour then lights when its
+  // pin is LOW. false for common-cathode LEDs (long leg to GND, colour lights when its pin is HIGH).
+  void begin(const SpotConfig* cfg, size_t n, const char* fittedCsv, bool commonAnode = false) {
     n_ = n < MAX ? n : MAX;
+    on_ = commonAnode ? LOW : HIGH;
+    off_ = commonAnode ? HIGH : LOW;
     for (size_t i = 0; i < n_; i++) {
       cfg_[i] = cfg[i];
       fitted_[i] = listed(fittedCsv, cfg[i].id);
+      digitalWrite(cfg_[i].greenPin, off_);   // set the level first so the LED never flashes on
+      digitalWrite(cfg_[i].redPin, off_);
       pinMode(cfg_[i].greenPin, OUTPUT);
       pinMode(cfg_[i].redPin, OUTPUT);
-      digitalWrite(cfg_[i].greenPin, LOW);
-      digitalWrite(cfg_[i].redPin, LOW);
       if (fitted_[i]) {
-        pinMode(cfg_[i].sensorPin, INPUT_PULLUP);
+        // GPIO 34-39 are input-only with no pull-up; the TCRT5000 module has its own on its output.
+        pinMode(cfg_[i].sensorPin, cfg_[i].sensorPin >= 34 ? INPUT : INPUT_PULLUP);
         raw_[i] = car_[i] = readCar(i);
         changedAt_[i] = millis();
         showLeds(i);
@@ -83,10 +88,11 @@ class Spots {
   bool readCar(size_t i) const { return digitalRead(cfg_[i].sensorPin) == LOW; }
 
   void showLeds(size_t i) {
-    digitalWrite(cfg_[i].greenPin, car_[i] ? LOW : HIGH);
-    digitalWrite(cfg_[i].redPin, car_[i] ? HIGH : LOW);
+    digitalWrite(cfg_[i].greenPin, car_[i] ? off_ : on_);
+    digitalWrite(cfg_[i].redPin, car_[i] ? on_ : off_);
   }
 
+  uint8_t on_ = HIGH, off_ = LOW;
   SpotConfig cfg_[MAX] = {};
   bool fitted_[MAX] = {}, raw_[MAX] = {}, car_[MAX] = {};
   uint32_t changedAt_[MAX] = {};
