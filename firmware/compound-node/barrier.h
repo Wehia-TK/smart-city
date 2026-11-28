@@ -19,6 +19,7 @@ constexpr uint32_t BARRIER_CLEAR_MS = 1000;         // the lane must be clear th
 constexpr uint32_t BARRIER_REOPEN_WINDOW_MS = 1000; // after lowering, a car seen within this window lifts it again
 constexpr uint32_t BARRIER_FAULT_MS = 60000;        // blocked this long while up = sensor fault (arm stays up)
 constexpr uint32_t EXIT_DEBOUNCE_MS = 300;
+constexpr uint32_t BARRIER_SETTLE_MS = 800;        // after this the arm has arrived and the servo signal is cut
 
 class Barrier {
  public:
@@ -37,12 +38,12 @@ class Barrier {
     if (exit_ >= 0)
       Serial.printf("[barrier] %s exit sensor (GPIO %d) at boot: %s\n", target_, exit_,
                     digitalRead(exit_) == LOW ? "CAR" : "clear");
+    servoPin_ = servoPin;
     servo_.setPeriodHertz(50);
-    servo_.attach(servoPin, 500, 2400);
     if (carUnderArm()) {
       // Rebooted (e.g. a brown-out) with a car under the arm: never drop it on the car. Stay up;
       // update() lowers it once the lane has been clear for 1 s plus the hold.
-      servo_.write(BARRIER_OPEN_DEG);
+      move(BARRIER_OPEN_DEG);
       open_ = true;
       holdMs_ = BARRIER_DEFAULT_HOLD_MS;
       holdFrom_ = millis() + BARRIER_CLEAR_MS;
@@ -50,7 +51,7 @@ class Barrier {
       blockedSince_ = millis();
       Serial.printf("[barrier] %s car under the arm at boot: staying up\n", target_);
     } else {
-      servo_.write(BARRIER_CLOSED_DEG);   // otherwise always start closed
+      move(BARRIER_CLOSED_DEG);   // otherwise always start closed
       open_ = false;
     }
   }
@@ -62,7 +63,7 @@ class Barrier {
     if (holdMs < BARRIER_MIN_HOLD_MS) holdMs = BARRIER_MIN_HOLD_MS;
     if (holdMs > BARRIER_MAX_HOLD_MS) holdMs = BARRIER_MAX_HOLD_MS;
     if (!open_) {
-      servo_.write(BARRIER_OPEN_DEG);
+      move(BARRIER_OPEN_DEG);
       open_ = true;
       Serial.printf("[barrier] %s up\n", target_);
     }
@@ -72,6 +73,7 @@ class Barrier {
 
   void update() {
     uint32_t now = millis();
+    settle(now);
     bool blocked = carUnderArm();
     if (blocked && !wasBlocked_) blockedSince_ = now;
     wasBlocked_ = blocked;
@@ -82,7 +84,7 @@ class Barrier {
       if (blocked) {
         holdFrom_ = now + BARRIER_CLEAR_MS;   // the hold only starts once the lane has been clear for 1 s
       } else if ((int32_t)(now - (holdFrom_ + holdMs_)) >= 0) {
-        servo_.write(BARRIER_CLOSED_DEG);
+        move(BARRIER_CLOSED_DEG);
         open_ = false;
         closedAt_ = now;
         Serial.printf("[barrier] %s down\n", target_);
@@ -108,6 +110,27 @@ class Barrier {
   const char* target() const { return target_; }
 
  private:
+  // The servo only gets a signal while it is moving. Once the arm has arrived the pulses stop, so
+  // electrical noise on the signal wire can no longer make an idle servo twitch or creep. A light
+  // model arm stays where it is without the servo holding it.
+  void move(int deg) {
+    if (!attached_) {
+      servo_.attach(servoPin_, 500, 2400);
+      attached_ = true;
+    }
+    servo_.write(deg);
+    movedAt_ = millis();
+  }
+
+  void settle(uint32_t now) {
+    if (attached_ && now - movedAt_ >= BARRIER_SETTLE_MS) {
+      servo_.detach();
+      pinMode(servoPin_, OUTPUT);   // hold the signal line low rather than leave it floating
+      digitalWrite(servoPin_, LOW);
+      attached_ = false;
+    }
+  }
+
   bool carUnderArm() const { return interlock_ >= 0 && digitalRead(interlock_) == LOW; }
 
   // A car arriving at the exit sensor opens the arm; while it waits there the arm stays up.
@@ -134,6 +157,9 @@ class Barrier {
   }
 
   Servo servo_;
+  uint8_t servoPin_ = 0;
+  bool attached_ = false;
+  uint32_t movedAt_ = 0;
   const char* target_ = "";
   int8_t interlock_ = -1, exit_ = -1;
   bool open_ = false, wasBlocked_ = false, faulted_ = false;
