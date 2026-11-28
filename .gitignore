@@ -29,3 +29,7 @@ app/.dart_tool/
 
 # ESP32 node secrets
 firmware/**/config.h
+
+# KiCad local view settings
+*.kicad_prl
+__pycache__/

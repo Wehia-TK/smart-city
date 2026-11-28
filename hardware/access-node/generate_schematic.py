@@ -4,8 +4,12 @@ All coordinates are integers in grid units of 1.27 mm, so every wire end lands e
 Signals fan out from the ESP32 in the same top-to-bottom order as the parts they reach, with tracks
 assigned so that no two wires cross. Power uses power symbols (+3V3, +5V, GND) plus PWR_FLAGs.
 """
+import os
 import sys
 import uuid
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+from schlib import TOP_PROJECT, TOP_UUID, SHEETS  # noqa: E402  (this sheet is also page 2 of the full project)
 
 OUT = sys.argv[1]
 PROJECT = "access-node"
@@ -84,7 +88,8 @@ def place(name, ref, value, x, y, pins, rot=0, ref_at=(0, -6), val_at=(0, 6), ju
     s += f'(property "Footprint" "" (at {mm(x)} {mm(y)} 0) {FH})\n(property "Datasheet" "" (at {mm(x)} {mm(y)} 0) {FH})\n'
     for p in pins:
         s += f'(pin "{p[0]}" (uuid "{U()}"))\n'
-    s += f'(instances (project "{PROJECT}" (path "/{ROOT}" (reference "{ref}") (unit {unit}))))\n)\n'
+    s += (f'(instances (project "{PROJECT}" (path "/{ROOT}" (reference "{ref}") (unit {unit}))) '
+          f'(project "{TOP_PROJECT}" (path "/{TOP_UUID}/{SHEETS["access"][0]}" (reference "{ref}") (unit {unit}))))\n)\n')
     ITEMS.append(s)
 
 
