@@ -40,10 +40,12 @@ static const char ROOT_CA[] = "";
 // One RGB LED per spot, each colour leg through its own resistor from its pin (220 ohm red, 100-150 ohm
 // green); the blue leg is not connected. Common anode (long leg to 3V3): LED_COMMON_ANODE 1, a colour
 // lights when its pin is LOW. Common cathode (long leg to GND): LED_COMMON_ANODE 0.
-// P1-04 uses GPIO 34 (input only; the sensor module has its own pull-up) and GPIO 14 for red, so that
-// no LED sits on GPIO 2, which must not be pulled high at boot.
+// With common-anode LEDs, P1-04's red leg on GPIO 2 can sit high at boot: if an upload won't start,
+// hold BOOT while it says Connecting.
 #define LED_COMMON_ANODE 1
-#define SPOT_TABLE { {"P1-01", 32, 23, 22}, {"P1-02", 33, 19, 4}, {"P1-03", 13, 16, 17}, {"P1-04", 34, 5, 14} }
+// LED wiring check at boot: 1 = red/green once per spot, 2 = loop forever (no WiFi, no barriers), 0 = off.
+#define LED_SELF_TEST 1
+#define SPOT_TABLE { {"P1-01", 32, 23, 22}, {"P1-02", 33, 19, 4}, {"P1-03", 13, 16, 17}, {"P1-04", 14, 5, 2} }
 // Spots that have a sensor wired, comma separated, e.g. "P1-01,P1-02,P1-03,P1-04". Others are not
 // read or reported, and their LEDs stay off.
 #define SPOTS_FITTED ""

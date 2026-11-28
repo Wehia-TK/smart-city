@@ -36,17 +36,17 @@ Flashing is done with `arduino-cli` (or the Arduino IDE):
 | IR under the P1 arm | GPIO 26 | |
 | IR gate exit (inside) | GPIO 27 | |
 | IR P1 exit (inside) | GPIO 15 | |
-| IR spot P1-01 / 02 / 03 / 04 | GPIO 32 / 33 / 13 / 34 | GPIO 34 is input-only with no pull-up; the TCRT5000 module has its own |
+| IR spot P1-01 / 02 / 03 / 04 | GPIO 32 / 33 / 13 / 14 | |
 | RGB LED P1-01 green / red leg | GPIO 23 / 22 | each leg: pin â†’ resistor â†’ leg; long leg (common anode) â†’ 3V3 |
 | RGB LED P1-02 green / red leg | GPIO 19 / 4 | |
 | RGB LED P1-03 green / red leg | GPIO 16 (RX2) / 17 (TX2) | |
-| RGB LED P1-04 green / red leg | GPIO 5 / 14 | not GPIO 2: tied to 3V3 through an LED it blocks uploads |
+| RGB LED P1-04 green / red leg | GPIO 5 / 2 | if an upload won't start, hold BOOT while it says Connecting |
 
 - **IR modules (TCRT5000):** VCC to the ESP32's **3V3** (not 5 V, so the output is safe), GND to GND, DO to the pin above. DO goes LOW when something is in front of the sensor.
-- **Spot LEDs:** one 5 mm RGB LED per spot, **common anode** (the ones we have): the long leg to **3V3**, the blue leg left unconnected, and `LED_COMMON_ANODE 1` in `config.h` (a colour lights when its pin is LOW). Each colour leg needs its own resistor: 220 Î© on red, 100-150 Î© (e.g. 120 Î©) on green. For common-cathode LEDs, put the long leg on GND and set `LED_COMMON_ANODE 0`. Keep LEDs off GPIO 2 and GPIO 12: tied to 3V3 they upset the boot pins.
+- **Spot LEDs:** one 5 mm RGB LED per spot, **common anode** (the ones we have): the long leg to **3V3**, the blue leg left unconnected, and `LED_COMMON_ANODE 1` in `config.h` (a colour lights when its pin is LOW). Each colour leg needs its own resistor: 220 Î© on red, 100-150 Î© (e.g. 120 Î©) on green. For common-cathode LEDs, put the long leg on GND and set `LED_COMMON_ANODE 0`. Keep LEDs off GPIO 12 (it must stay low at boot). `LED_SELF_TEST 1` flashes each spot red then green at boot; `2` loops that test forever for checking the wiring.
 - **Servos:** both are SG90s, which easily lift a light model arm (an ice-cream stick). Power them from a **separate 5 V supply of at least 2 A**, never from the ESP32's USB, 5 V or 3V3 pins. Put a 470-1000 ÂµF capacitor across that supply near the servos.
 - **Join all the grounds:** servo supply, ESP32, sensors, LED cathodes.
-- Spare pins: GPIO 2 (keep it free of anything tied to 3V3), 12 (must stay low at boot, leave it free), 35, 36 (VP), 39 (VN). Analog sensors added later must use ADC1 pins (GPIO 32-39), because ADC2 stops working while WiFi is on.
+- Spare pins: GPIO 12 (must stay low at boot, leave it free), 34, 35, 36 (VP), 39 (VN). Analog sensors added later must use ADC1 pins (GPIO 32-39), because ADC2 stops working while WiFi is on.
 
 ## Fitting sensors one at a time
 

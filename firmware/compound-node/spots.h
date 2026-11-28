@@ -39,6 +39,8 @@ class Spots {
         raw_[i] = car_[i] = readCar(i);
         changedAt_[i] = millis();
         showLeds(i);
+        Serial.printf("[spot] %s %s at boot (sensor GPIO %u, green GPIO %u, red GPIO %u)\n", cfg_[i].id,
+                      car_[i] ? "taken" : "free", cfg_[i].sensorPin, cfg_[i].greenPin, cfg_[i].redPin);
       }
     }
   }
@@ -57,6 +59,25 @@ class Spots {
         Serial.printf("[spot] %s %s\n", cfg_[i].id, raw ? "taken" : "free");
       }
     }
+  }
+
+  // Wiring check at boot: each fitted spot shows red, then green, one spot at a time, then the LEDs go
+  // back to their real state. A wrong colour or a dark step points at that spot's wires.
+  void selfTest(uint32_t stepMs = 600) {
+    for (size_t i = 0; i < n_; i++) {
+      if (!fitted_[i]) continue;
+      Serial.printf("[test] %s should be RED now\n", cfg_[i].id);
+      digitalWrite(cfg_[i].redPin, on_);
+      digitalWrite(cfg_[i].greenPin, off_);
+      delay(stepMs);
+      Serial.printf("[test] %s should be GREEN now\n", cfg_[i].id);
+      digitalWrite(cfg_[i].redPin, off_);
+      digitalWrite(cfg_[i].greenPin, on_);
+      delay(stepMs);
+      digitalWrite(cfg_[i].greenPin, off_);
+    }
+    for (size_t i = 0; i < n_; i++)
+      if (fitted_[i]) showLeds(i);
   }
 
   // Writes "P1-01:1,P1-02:0" for the fitted spots (1 = car). Returns the length written.

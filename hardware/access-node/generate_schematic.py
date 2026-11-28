@@ -197,12 +197,12 @@ def fan_out(links, side):
 
 # ------------------------------------------------------------------ left: 7 IR sensors
 left_sensors = [  # (ESP pin, ref, what), in the ESP32's top-to-bottom pin order
-    ("D34", "IR4", "spot P1-04"), ("D32", "IR1", "spot P1-01"), ("D33", "IR2", "spot P1-02"),
-    ("D25", "IR5", "under the gate arm"), ("D26", "IR6", "under the P1 arm"), ("D27", "IR7", "gate exit (inside)"),
+    ("D32", "IR1", "spot P1-01"), ("D33", "IR2", "spot P1-02"), ("D25", "IR5", "under the gate arm"),
+    ("D26", "IR6", "under the P1 arm"), ("D27", "IR7", "gate exit (inside)"), ("D14", "IR4", "spot P1-04"),
     ("D13", "IR3", "spot P1-03"),
 ]
 SLOT_L = 24
-mid = (esp("D34")[1] + esp("D13")[1]) // 2
+mid = (esp("D32")[1] + esp("D13")[1]) // 2
 ys = [mid + SLOT_L * (i - 3) for i in range(len(left_sensors))]
 # column position: outside the outermost track (7 signals need at most 4 tracks)
 col_do_x = esp("EN")[0] - 2 * 2 - 2 * 4 - 4
@@ -222,7 +222,7 @@ right_parts = [  # (ESP pin, kind, ref/label)
     ("D21", "servo", ("M1", "Servo, main gate (SG90)")), ("D19", "led", ("R3", "D2", "P1-02", "green")),
     ("D18", "servo", ("M2", "Servo, P1 barrier (SG90)")), ("D5", "led", ("R7", "D4", "P1-04", "green")),
     ("TX2/17", "led", ("R6", "D3", "P1-03", "red")), ("RX2/16", "led", ("R5", "D3", "P1-03", "green")),
-    ("D4", "led", ("R4", "D2", "P1-02", "red")),
+    ("D4", "led", ("R4", "D2", "P1-02", "red")), ("D2", "led", ("R8", "D4", "P1-04", "red")),
     ("D15", "ir", ("IR8", "TCRT5000 - P1 exit (inside)")),
 ]
 SLOT = {"led": 8, "servo": 20, "ir": 24}
@@ -261,15 +261,6 @@ for pname, kind, info in right_parts:
     start += SLOT[kind]
 fan_out(links, "right")
 
-# P1-04's red leg is on D14 (left side): GPIO 2 would sit high through a common-anode LED and block
-# uploads. Its wire drops just outside the left pins, runs under everything to R8, then on to D4.
-d14x, d14y = esp("D14")
-BOT = 188
-R8X = x0 + 2 * 2 + 2 * 6 + 4 + 18
-wire((d14x, d14y), (d14x - 2, d14y), (d14x - 2, BOT), (R8X - 4, BOT))
-place("R", "R8", "220", R8X, BOT, R_PINS, ref_at=(0, -2), val_at=(0, 2))
-text("P1-04 red", R8X + 5, BOT - 1)
-LED_LINKS.append(("D4", "P1-04", "red", pin_end(R8X, BOT, R_PINS[1])))
 
 # ------------------------------------------------------------------ the four RGB LEDs, one 4-pin part per spot
 # They sit in their own column. Each colour leg runs from its resistor along its own vertical track;
@@ -309,7 +300,7 @@ v33 = pin_end(EX, EY, ESP_PINS[16 - 1 + 14])
 no_connect(*left_gnd)        # both GND pins are the same net on the board; the right one is used
 power("GND", *right_gnd, 270)
 power("+3V3", *v33, 270)
-used = {p for p, _, _ in left_sensors} | {p for p, _, _ in right_parts} | {"GND", "3V3", "D14"}
+used = {p for p, _, _ in left_sensors} | {p for p, _, _ in right_parts} | {"GND", "3V3"}
 for p in ESP_PINS:
     if p[1] not in used:
         no_connect(*pin_end(EX, EY, p))
@@ -347,8 +338,8 @@ text("Access node (gate-node-01): main gate + parking P1\n"
      "- D1-D4 are 4-pin 5 mm RGB LEDs, COMMON ANODE, one per spot: the long leg (A) to 3V3, R and G legs\n"
      "  through their resistors to the pins (a colour lights when its pin is LOW), B not connected.\n"
      "  Firmware: LED_COMMON_ANODE 1. Crossing wires without a dot are not connected.\n"
-     "- GPIO 2 is left free: through a common-anode LED it would sit high at boot and block uploads, so\n"
-     "  P1-04's red leg is on D14 and P1-04's sensor on D34 (input only, the module has its own pull-up).\n"
+     "- P1-04's red leg is on D2. Through a common-anode LED it can sit high at boot: if an upload does not\n"
+     "  start, hold BOOT while it says Connecting.\n"
      "- Red legs through 220 ohm (R2, R4, R6, R8); green legs through 120 ohm, anything 100-150 (R1, R3, R5, R7).",
      18, 12)
 

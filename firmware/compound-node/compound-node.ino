@@ -24,6 +24,9 @@
 #ifndef LED_COMMON_ANODE   // older config.h files predate this setting: they mean common cathode
 #define LED_COMMON_ANODE 0
 #endif
+#ifndef LED_SELF_TEST      // red-then-green on every spot LED at boot, to check the wiring
+#define LED_SELF_TEST 1
+#endif
 
 Barrier gateBarrier, lotP1;
 Barrier* const barriers[] = {&gateBarrier, &lotP1};
@@ -175,6 +178,11 @@ void setup() {
   lotP1.begin(PIN_BARRIER_P1, "barrier-P1", INTERLOCK_P1_FITTED ? PIN_INTERLOCK_P1 : -1,
               EXIT_P1_FITTED ? PIN_EXIT_P1 : -1);
   spots.begin(SPOT_CONFIG, sizeof(SPOT_CONFIG) / sizeof(SPOT_CONFIG[0]), SPOTS_FITTED, LED_COMMON_ANODE);
+#if LED_SELF_TEST >= 2
+  for (;;) spots.selfTest(2000);   // wiring bench mode: 2 s per colour, forever (barriers and WiFi stay off)
+#elif LED_SELF_TEST
+  spots.selfTest();   // about 1.2 s per spot; set LED_SELF_TEST 0 in config.h to skip it
+#endif
   WiFi.mode(WIFI_STA);
   // List the networks this board can see. If yours is missing, the name is wrong or the network is
   // 5 GHz only (the ESP32 only does 2.4 GHz).

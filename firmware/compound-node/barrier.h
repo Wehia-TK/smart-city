@@ -31,6 +31,12 @@ class Barrier {
     exit_ = exitPin;
     if (interlock_ >= 0) pinMode(interlock_, INPUT_PULLUP);
     if (exit_ >= 0) pinMode(exit_, INPUT_PULLUP);
+    if (interlock_ >= 0)
+      Serial.printf("[barrier] %s under-arm sensor (GPIO %d) at boot: %s\n", target_, interlock_,
+                    digitalRead(interlock_) == LOW ? "CAR" : "clear");
+    if (exit_ >= 0)
+      Serial.printf("[barrier] %s exit sensor (GPIO %d) at boot: %s\n", target_, exit_,
+                    digitalRead(exit_) == LOW ? "CAR" : "clear");
     servo_.setPeriodHertz(50);
     servo_.attach(servoPin, 500, 2400);
     if (carUnderArm()) {
