@@ -33,3 +33,6 @@ firmware/**/config.h
 # KiCad local view settings
 *.kicad_prl
 __pycache__/
+
+# KiCad lock files
+*.lck
