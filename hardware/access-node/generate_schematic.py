@@ -144,27 +144,12 @@ lib_symbol("TCRT5000_DO_right", "IR", (-4, 5, 4, -5), IR_L)
 lib_symbol("TCRT5000_DO_left", "IR", (-4, 5, 4, -5), IR_R)
 R_PINS = [pin("1", "~", -4, 0, 0, 2), pin("2", "~", 4, 0, 180, 2)]
 lib_symbol("R", "R", (-2, 0.7, 2, -0.7), R_PINS, bare=True)
-# 5 mm RGB LED, common cathode, drawn as two units that share the cathode pin (like a dual op-amp):
-# unit A = red diode (pin 1 R, pin 2 K, pin 4 B with a no-connect), unit B = green diode (pin 3 G, pin 2 K).
-RGB_A = [pin("1", "R", -4, 0, 0, 2), pin("2", "K", 4, 0, 180, 2), pin("4", "B", 0, 3, 270, 2)]
-RGB_B = [pin("3", "G", -4, 0, 0, 2), pin("2", "K", 4, 0, 180, 2)]
-_DIODE = ('(polyline (pts (xy -1.27 1.27) (xy -1.27 -1.27) (xy 1.27 0) (xy -1.27 1.27)) (stroke (width 0.254) (type default)) (fill (type none))) '
-          '(polyline (pts (xy 1.27 1.27) (xy 1.27 -1.27)) (stroke (width 0.254) (type default)) (fill (type none))) '
-          '(polyline (pts (xy -2.54 0) (xy 2.54 0)) (stroke (width 0) (type default)) (fill (type none)))')
-
-
-def _unit_pins(ps):
-    return "".join(f'(pin {k} line (at {lmm(px)} {lmm(py)} {a}) (length {lmm(ln)}) (name "{nm}" {F}) (number "{n}" {F}))\n'
-                   for n, nm, px, py, a, ln, k, _ in ps)
-
-
-LIBS["LED_RGB_CC"] = (
-    '(symbol "SC:LED_RGB_CC" (pin_numbers hide) (pin_names (offset 0) hide) (exclude_from_sim no) (in_bom yes) (on_board yes)\n'
-    f'(property "Reference" "D" (at 0 2.54 0) {F})\n(property "Value" "LED_RGB_CC" (at 0 -2.54 0) {F})\n'
-    f'(property "Footprint" "" (at 0 0 0) {FH})\n(property "Datasheet" "" (at 0 0 0) {FH})\n'
-    f'(property "Description" "5 mm RGB LED, common cathode (R, K, G, B)" (at 0 0 0) {FH})\n'
-    f'(symbol "LED_RGB_CC_1_1" {_DIODE}\n{_unit_pins(RGB_A)})\n'
-    f'(symbol "LED_RGB_CC_2_1" {_DIODE}\n{_unit_pins(RGB_B)})\n)\n')
+# 5 mm RGB LED, common cathode, 4 pins: 1 R, 2 K (long leg), 3 G, 4 B. Colour legs on the left, K on the right.
+RGB_PINS = [pin("1", "R", -8, 2, 0, 4), pin("3", "G", -8, 0, 0, 4), pin("4", "B", -8, -2, 0, 4),
+            pin("2", "K", 8, 0, 180, 4)]
+lib_symbol("LED_RGB_4pin_CC", "D", (-4, 4, 4, -4), RGB_PINS,
+           '(polyline (pts (xy -1.27 1.27) (xy -1.27 -1.27) (xy 1.27 0) (xy -1.27 1.27)) (stroke (width 0.254) (type default)) (fill (type none))) '
+           '(polyline (pts (xy 1.27 1.27) (xy 1.27 -1.27)) (stroke (width 0.254) (type default)) (fill (type none)))')
 SERVO_PINS = [pin("1", "SIG", -8, 2, 0, 4), pin("2", "+5V", -2, -8, 90, 4), pin("3", "GND", 2, -8, 90, 4)]
 lib_symbol("Servo", "M", (-4, 4, 4, -4), SERVO_PINS)
 J_PINS = [pin("1", "+5V", -2, -5, 90, 2), pin("2", "GND", 2, -5, 90, 2)]
@@ -239,19 +224,15 @@ total = sum(SLOT[k] for _, k, _ in right_parts)
 start = (esp("D23")[1] + esp("D15")[1]) // 2 - total // 2
 x0 = esp("D23")[0] + 2 * 2 + 2 * 6 + 4          # left end of every right-hand part, outside the tracks
 links = []
+LED_LINKS = []   # (LED ref, spot, colour, resistor's free end)
 for pname, kind, info in right_parts:
     if kind == "led":
         yc = start + 3
         rref, dref, spot, channel = info
         red = channel == "red"
-        upins = RGB_A if red else RGB_B
         place("R", rref, "220" if red else "120", x0 + 4, yc, R_PINS, ref_at=(0, -2), val_at=(0, 2))
-        place("LED_RGB_CC", dref, f"RGB LED {spot}", x0 + 12, yc, upins, ref_at=(-1, 2), val_at=(7, 0),
-              just="left", unit=1 if red else 2)
-        text(channel, x0 + 19, yc + 1)
-        power("GND", *pin_end(x0 + 12, yc, upins[1]))
-        if red:
-            no_connect(*pin_end(x0 + 12, yc, RGB_A[2]))
+        text(f"{spot} {channel}", x0 + 9, yc - 1)
+        LED_LINKS.append((dref, spot, channel, pin_end(x0 + 4, yc, R_PINS[1])))
         links.append((esp(pname), (x0, yc)))
     elif kind == "servo":
         ys_ = start + 6
@@ -273,6 +254,36 @@ for pname, kind, info in right_parts:
         links.append((esp(pname), pin_end(sx, ys_, IR_R[2])))
     start += SLOT[kind]
 fan_out(links, "right")
+
+# ------------------------------------------------------------------ the four RGB LEDs, one 4-pin part per spot
+# They sit in their own column. Each colour leg runs from its resistor along its own vertical track;
+# wires may cross (no junction dot = no connection) but never overlap or end on another wire.
+row_ys = {ly for *_, (lx, ly) in LED_LINKS}
+servo_text_end = x0 + 40                       # servo/IR labels end before here
+track_x = [servo_text_end + 2 * i for i in range(len(LED_LINKS))]
+LX = track_x[-1] + 12                          # LED symbol centre x
+spots = sorted({s for _, s, _, _ in LED_LINKS})
+top = min(row_ys) - 2
+cy_list = []
+for i, s in enumerate(spots):
+    cy = top + i * 16
+    while {cy - 2, cy, cy + 2} & row_ys:
+        cy += 1
+    cy_list.append(cy)
+pin_of = {"red": RGB_PINS[0], "green": RGB_PINS[1]}
+led_at = {}
+for s, cy in zip(spots, cy_list):
+    dref = next(d for d, sp, _, _ in LED_LINKS if sp == s)
+    place("LED_RGB_4pin_CC", dref, f"RGB LED {s} (common cathode)", LX, cy, RGB_PINS,
+          ref_at=(0, -6), val_at=(0, 6))
+    power("GND", *pin_end(LX, cy, RGB_PINS[3]))
+    no_connect(*pin_end(LX, cy, RGB_PINS[2]))
+    led_at[s] = cy
+# order tracks so the leg going furthest down takes the leftmost track (fewer crossings)
+ordered = sorted(LED_LINKS, key=lambda l: l[3][1])
+for (dref, s, colour, (rx, ry)), tx in zip(ordered, track_x):
+    px, py = pin_end(LX, led_at[s], pin_of[colour])
+    wire((rx, ry), (tx, ry), (tx, py), (px, py))
 
 # ------------------------------------------------------------------ ESP32 power pins and unused pins
 gl = esp("GND")  # first GND found is the left one; get both explicitly
@@ -318,8 +329,8 @@ text("Access node (gate-node-01): main gate + parking P1\n"
      "- Interlock sensors (IR5, IR6) sit beside the path of each arm, where they see a car but not the\n"
      "  lowered arm. Exit sensors (IR7, IR8) sit on the inside, before the arm.\n"
      "- D2 also drives the board's blue LED; the LED + resistor to GND keep it low at boot (needed to flash).\n"
-     "- D1-D4 are 5 mm RGB LEDs, common cathode, one per spot. Each is drawn as two halves sharing the\n"
-     "  cathode: A = red diode, B = green diode. Long leg (K) to GND; blue leg not connected.\n"
+     "- D1-D4 are 4-pin 5 mm RGB LEDs, common cathode, one per spot: R and G legs through their resistors,\n"
+     "  the long leg (K) to GND, the B leg not connected. Crossing wires without a dot are not connected.\n"
      "- Red legs through 220 ohm (R2, R4, R6, R8); green legs through 120 ohm, anything 100-150 (R1, R3, R5, R7).",
      18, 12)
 
