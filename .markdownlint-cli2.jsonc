@@ -11,6 +11,7 @@
   },
   "ignores": [
     "**/node_modules/**",
+    "**/.terraform/**",
     "app/build/**",
     "app/README.md",
     ".superpowers/**",
