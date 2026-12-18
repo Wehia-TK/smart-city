@@ -1,5 +1,4 @@
 # Weekly dependency updates, opened against develop (Gitflow) with Conventional Commit titles.
-# Terraform is added when infra/ exists (devops plan, phase 4).
 version: 2
 updates:
   - package-ecosystem: pip
@@ -40,6 +39,24 @@ updates:
       prefix: build
       include: scope
     labels: [dependencies, backend]
+
+  - package-ecosystem: terraform
+    directories:
+      - /infra/bootstrap
+      - /infra/platform
+      - /infra/envs/staging
+      - /infra/envs/prod
+    target-branch: develop
+    schedule:
+      interval: weekly
+      day: monday
+    commit-message:
+      prefix: build
+      include: scope
+    labels: [dependencies, infrastructure]
+    groups:
+      terraform:
+        patterns: ["*"]
 
   - package-ecosystem: github-actions
     directory: /

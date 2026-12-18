@@ -1,13 +1,13 @@
 # Infrastructure
 
-Terraform for every Azure resource. The code will live in `infra/` (phase 4 of the
+Terraform for every Azure resource, in [`infra/`](../../infra/) (phase 4 of the
 [DevOps plan](../devops-plan.md)).
 
 ## Contents
 
 | Document | Status | Covers |
 |---|---|---|
-| `terraform.md` | Planned (phase 4) | Layout, modules, state, naming, validation, how to plan and apply |
+| [`terraform.md`](terraform.md) | Written | Layout, modules, state, naming, validation, roles, how to plan and apply, cost |
 
 ## Layout (decided)
 

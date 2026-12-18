@@ -35,10 +35,20 @@ We use **one shared platform** (`rg-sc-platform`) with **separate applications p
 | IoT Hub (F1), Event Grid topic | Device identities (`<env>-*`), Event Grid subscription |
 | Container registry | Image tags are promoted, not rebuilt |
 | Container Apps environment | Container App and its managed identity |
-| Key Vault | Secrets prefixed by environment, access scoped by identity |
+| Key Vault (PostgreSQL administrator password) | Own Key Vault for the environment's secrets |
 | DNS zone | Records for the environment's hostnames |
 | Log Analytics, Application Insights | Resources tagged with the environment |
 | Budget alert | |
+
+Each environment's **foundation** (resource group, Key Vault, the API's managed identity and the
+GitHub deploy identity, with all their role assignments) is created by the platform root, which an
+operator applies. The environment roots, which the pipeline applies, therefore never need the
+right to grant access.
+
+*Updated 2026-12-18 while writing the Terraform:* one Key Vault per environment instead of one
+shared vault with prefixed secret names. Vaults cost nothing at this scale, and a separate vault
+means the staging app's identity cannot read production secrets at all, rather than relying on
+naming discipline.
 
 ## Consequences
 
