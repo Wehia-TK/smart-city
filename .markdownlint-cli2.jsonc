@@ -1,0 +1,21 @@
+// markdownlint rules for every Markdown file in the repo (run in CI by docs.yml).
+{
+  "config": {
+    "default": true,
+    "MD013": false,            // line length: prose is wrapped by hand, tables and links run long
+    "MD024": { "siblings_only": true },  // the same heading may repeat under different parents
+    "MD033": false,            // inline HTML (<br>, <details>) is fine
+    "MD036": false,            // bold lines used as labels
+    "MD041": false,            // some files start with front matter or a badge
+    "MD060": false             // table pipe alignment
+  },
+  "ignores": [
+    "**/node_modules/**",
+    "app/build/**",
+    "app/README.md",
+    ".superpowers/**",
+    "recovered/**",
+    "hardware/parking-module/**",
+    "CHANGELOG.md"
+  ]
+}

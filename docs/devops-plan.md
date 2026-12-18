@@ -17,9 +17,18 @@ Each step lists what it produces and how we know it is done.
 | D7 | **Frontend and backend split** | Flutter web on Azure Static Web Apps (Free), Flask API on Azure Container Apps. Separate pipelines, CORS allow-list per environment. |
 | D8 | **Pay-as-you-go, Terraform only** | No Front Door, App Gateway, managed Redis or VNet integration. Everything in Azure is created by Terraform, except the state storage bootstrap (also Terraform, local state). |
 
+## Progress
+
+| Phase | Status |
+|---|---|
+| 0. Prerequisites | Done except 0.3 `az login` and 0.4 region and domain (waiting on the team) |
+| 1. GitHub governance | Done (2026-12-18) |
+| 2. Documentation skeleton and ADRs | Done (2026-12-18) |
+| 3–9 | Not started |
+
 ## Target architecture (summary)
 
-```
+```text
 GitHub (public) ── OIDC ──► Azure subscription
                               │
   Shared platform (rg-sc-platform)          Per environment (rg-sc-staging / rg-sc-prod)
@@ -47,10 +56,10 @@ the production Container App kept at one replica, and the registry. Staging scal
 | Step | What | Done when |
 |---|---|---|
 | 0.1 | Full-history secret scan (gitleaks, all refs) | ✅ Done, no findings |
-| 0.2 | Make the repository public (Settings → General → Danger zone) | Repo shows *Public* |
-| 0.3 | Install Terraform, TFLint, Trivy and the Azure CLI locally; `az login` | `terraform version`, `tflint --version`, `trivy --version` work |
+| 0.2 | Make the repository public | ✅ Done, 2026-12-18 |
+| 0.3 | Install Terraform, TFLint, Trivy and the Azure CLI locally; `az login` | Tools installed ✅ (Terraform 1.17.3, TFLint 0.66.0, Trivy 0.77.0); `az login` pending |
 | 0.4 | Choose the Azure region and the domain; buy the domain at any registrar | Region and domain written in `docs/architecture/environments.md` |
-| 0.5 | Delete the local `backup/pre-rewrite-*` tags once the rewritten history is confirmed | `git tag -l 'backup/*'` is empty |
+| 0.5 | Delete the local `backup/pre-rewrite-*` tags once the rewritten history is confirmed | ✅ Done |
 
 ## Phase 1: GitHub governance
 
@@ -77,7 +86,7 @@ the production Container App kept at one replica, and the registry. Staging scal
 | 2.3 | First ADRs, written from decisions already made (list below) | ADRs 0001–0013 merged as *Accepted* |
 | 2.4 | Markdown lint (markdownlint) and link check (lychee) in CI | Both run on PRs that touch `**/*.md` |
 
-```
+```text
 docs/
   README.md                  index of all documentation
   devops-plan.md             this plan
@@ -132,7 +141,7 @@ docs/
 
 **Layout**
 
-```
+```text
 infra/
   bootstrap/            state storage account + container (local state, run once)
   modules/
@@ -208,7 +217,7 @@ Accepted risks go in `.trivyignore` with a reason and an expiry date.
 
 ## Phase 6: CD pipelines (staging and production)
 
-```
+```text
 feature/* ──PR──► develop ──push──► build-backend (image tagged by tree SHA) ──► Trivy image scan + SBOM
                                     build-frontend (staging API URL)                    │
                                                                                         ▼
@@ -289,7 +298,7 @@ architecture is also drawn in draw.io with official Azure icons and exported to 
 
 ## Order and dependencies
 
-```
+```text
 Phase 0 ─► Phase 1 ─► Phase 2 ─┬─► Phase 3 ─► Phase 4 ─► Phase 5 ─► Phase 6 ─► Phase 7
                                └─► ADRs keep being added as each phase lands
 Phase 8 diagrams are drawn alongside Phases 4–7 and finished after Phase 7.

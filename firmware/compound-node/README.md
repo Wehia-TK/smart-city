@@ -74,7 +74,7 @@ A missing interlock can never hold an arm up, and a missing exit sensor can neve
 
 ## What you should see
 
-```
+```text
 [wifi] connected, IP 172.20.10.3
 [spot] P1-01 taken
 [cmd] barrier-P1 open 5000 ms -> done
