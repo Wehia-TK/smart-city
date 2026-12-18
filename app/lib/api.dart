@@ -20,7 +20,13 @@ class Api {
   Api._();
   static final Api instance = Api._();
 
-  String get base => _apiOverride.isNotEmpty ? _apiOverride : Uri.base.origin;
+  /// Same origin on the web; outside a browser (tests, desktop) there is no origin, so use the
+  /// local development server.
+  String get base {
+    if (_apiOverride.isNotEmpty) return _apiOverride;
+    final here = Uri.base;
+    return here.isScheme('http') || here.isScheme('https') ? here.origin : 'http://localhost:5000';
+  }
 
   String? _token;
   Map<String, dynamic>? user;
