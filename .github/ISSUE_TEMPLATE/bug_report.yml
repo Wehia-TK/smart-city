@@ -1,0 +1,40 @@
+name: Bug report
+description: Something does not work as expected
+title: "fix: "
+labels: [bug]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options: [App (Flutter), API (Flask), Firmware (ESP32), Hardware, Infrastructure, Pipelines, Documentation]
+    validations:
+      required: true
+  - type: dropdown
+    id: environment
+    attributes:
+      label: Where did it happen?
+      options: [Local demo, Staging, Production, Bench hardware]
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Log in as resident
+        2. Open Parking
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs, screenshots or serial output
+      render: text
