@@ -26,7 +26,30 @@ Also accepted for small work that branches from `develop`: `fix/<name>`, `docs/<
 `chore/<name>`, `refactor/<name>`, `test/<name>`, `ci/<name>`.
 
 Pull requests are checked against these rules: `main` only accepts `release/*` and `hotfix/*`, and
-`develop` accepts everything else (plus `main` after a hotfix).
+`develop` accepts everything else (plus `main` for the back-merge after a release or hotfix, and
+`dependabot/*`).
+
+### Branch protection
+
+`main` and `develop` are protected by repository rulesets:
+
+- no direct pushes, no force pushes, no branch deletion
+- every change arrives through a pull request
+- required checks must pass (`conventions`, and the CI checks for the parts that changed)
+- open review conversations must be resolved before merging
+
+Required approving reviews are set to 0 while the project is being graded by a small team; they
+are switched on afterwards (see `docs/devops-plan.md`, step 9.4).
+
+### How pull requests are merged
+
+| Pull request | Merge method | Why |
+|---|---|---|
+| `feature/*`, `fix/*`, `docs/*`, `chore/*`, ... into `develop` | **Squash** | One Conventional Commit per change on `develop`; the PR title becomes the commit message, so it must be a Conventional Commit too |
+| `release/*`, `hotfix/*` into `main` | **Merge commit** | Keeps the release branch's history and lets the back-merge into `develop` work cleanly |
+| `main` into `develop` (back-merge) | **Merge commit** | Same reason |
+
+Rebase merging is turned off, and merged branches are deleted automatically.
 
 ### Day to day
 
@@ -38,23 +61,36 @@ git switch -c feature/parking-sensors
 # ... commit ...
 
 git push -u origin feature/parking-sensors
-# open a pull request into develop
+# open a pull request into develop; its title is a Conventional Commit
 ```
 
 ### Releasing
 
+Versions follow [Semantic Versioning](https://semver.org): a `feat` means a minor bump, a `fix`
+a patch bump, and a `!` or `BREAKING CHANGE:` a major bump.
+
 ```bash
-git switch -c release/1.0.0 develop
-# bump versions, final fixes, then open a PR into main
-# after it is merged:
-git switch main && git pull
-git tag -a v1.0.0 -m "v1.0.0"
-git push origin v1.0.0
-# and merge main back into develop
-git switch develop && git merge --no-ff main && git push
+git switch develop && git pull
+git switch -c release/1.0.0
+
+# update the changelog from the Conventional Commits (https://git-cliff.org)
+git cliff --tag v1.0.0 -o CHANGELOG.md
+git commit -am "docs(release): changelog for v1.0.0"
+git push -u origin release/1.0.0
+# open a pull request into main and merge it with a merge commit
 ```
 
-A hotfix works the same way, starting from `main` instead of `develop`.
+When the pull request is merged, the **Release** workflow tags `v1.0.0` on the merge commit and
+publishes a GitHub Release with notes generated from the commits. Its job summary links to the
+back-merge pull request (`main` into `develop`), which you then open and merge.
+
+A hotfix works the same way, starting from `main` instead of `develop`, on a `hotfix/1.0.1` branch.
+
+### Dependencies
+
+Dependabot opens weekly grouped update pull requests against `develop` for Python, Dart and
+GitHub Actions. Security updates arrive as soon as an advisory is published. Third-party actions
+are pinned to full commit SHAs with the version in a comment; Dependabot keeps both up to date.
 
 ## Commit messages (Conventional Commits)
 

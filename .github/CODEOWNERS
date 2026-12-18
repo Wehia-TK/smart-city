@@ -1,0 +1,12 @@
+# Code owners are requested for review automatically. Code-owner review becomes required after
+# the project is graded (devops plan, step 9.4).
+
+*                   @Wehia-TK
+
+# Infrastructure, pipelines and repository governance
+/.github/            @Wehia-TK
+/infra/              @Wehia-TK
+
+# Embedded and hardware
+/firmware/           @Wehia-TK
+/hardware/           @Wehia-TK
