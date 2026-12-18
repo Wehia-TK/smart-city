@@ -25,7 +25,8 @@ Each step lists what it produces and how we know it is done.
 | 1. GitHub governance | Done (2026-12-18) |
 | 2. Documentation skeleton and ADRs | Done (2026-12-18) |
 | 3. Application readiness for Azure | Done (2026-12-18) |
-| 4–9 | Not started |
+| 4. Terraform | Code done (2026-12-18): validated, linted, scanned, tested, platform plan clean (55 resources). Apply waiting for approval |
+| 5–9 | Not started |
 
 ## Target architecture (summary)
 
