@@ -62,6 +62,24 @@ the deploy pipeline (phase 6) right before an apply.
 
 ## Deployments
 
+```mermaid
+flowchart LR
+  push([push to develop / release/*]) --> b["build-backend<br/>image tagged by tree SHA<br/>Trivy · SBOM"]
+  b --> up{AZURE_DEPLOY_ENABLED?}
+  up -->|no| stop[summary: built, not deployed]
+  up -->|yes| p["push + provenance attestation"] --> ds
+  subgraph ds["deploy.yml: staging"]
+    direction TB
+    tf["terraform plan + apply<br/>envs/staging"] --> web["build-frontend<br/>with the staging API URL"]
+    web --> roll["roll out image by digest"] --> smoke{"/api/health reports<br/>the tree SHA?"}
+    smoke -->|no| rb["roll back to the previous image"]
+    smoke -->|yes| swa["upload web app, smoke test"]
+  end
+  tag([release.yml tags vx.y.z]) --> find["cd-production: find image<br/>by the tag's tree SHA"]
+  find -->|missing| fail[stop: staging never ran it]
+  find -->|found| rescan["Trivy re-scan"] --> dp["deploy.yml: Production<br/>(same steps)"]
+```
+
 | Workflow | Runs on | Does |
 |---|---|---|
 | `cd-staging.yml` | push to `develop` or `release/**`, manual | `build-backend.yml` (image tagged by tree SHA, Trivy scan, CycloneDX SBOM; push and provenance attestation while Azure is up), then `deploy.yml` for `staging` |

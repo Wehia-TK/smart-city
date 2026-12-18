@@ -29,7 +29,8 @@ Each step lists what it produces and how we know it is done.
 | 5. CI pipelines | Done (2026-12-18); `conventions`, `ci-passed` and `trivy` required |
 | 6. CD pipelines | Written (2026-12-18), not yet run against Azure; 6.5 (retire Vercel) on hold while Azure is not kept running |
 | 7. IoT Hub | Code done (2026-12-18): API, Terraform, firmware (compiled, not yet run on a board), device simulator, device script. 7.4 (remove Redis) on hold while Vercel is the always-on deployment |
-| 8–9 | Not started |
+| 8. Diagrams | Done (2026-12-18): Mermaid in `docs/architecture/`, `docs/ci-cd/` and `docs/infra/`. The draw.io drawing with official Azure icons is left for the report |
+| 9. Handover | Runbooks and cost estimates written (2026-12-18), each to be marked tested after a test cycle; README rewritten; 9.3 real costs and 9.4 reviewer rules after grading |
 
 ## Target architecture (summary)
 
