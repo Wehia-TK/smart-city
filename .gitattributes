@@ -3,3 +3,7 @@
 
 # Git hooks run under sh, which breaks on Windows line endings.
 .githooks/* text eol=lf
+
+# Built on Linux: keep Unix line endings.
+Dockerfile text eol=lf
+.dockerignore text eol=lf
