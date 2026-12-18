@@ -1,0 +1,13 @@
+# Accepted Trivy findings. Every entry has a reason and an expiry date, after which Trivy reports
+# it again and the decision must be revisited (ADR 0012).
+
+# Storage account and Key Vault network rules default to Allow: GitHub-hosted runners have no
+# fixed IP addresses and private endpoints need a VNet. Access is Entra ID / RBAC only, account
+# keys are disabled on the state account, and TLS 1.2 is enforced.
+AZU-0012 exp:2027-06-30
+AZU-0013 exp:2027-06-30
+
+# Terraform state storage: classic Storage Analytics logging is not used (access is audited in the
+# Azure activity log), and Microsoft-managed keys plus infrastructure encryption are enough here.
+AZU-0057 exp:2027-06-30
+AZU-0060 exp:2027-06-30

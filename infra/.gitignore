@@ -1,0 +1,13 @@
+# Terraform working files and state never go into git.
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+tfplan
+crash.log
+crash.*.log
+# Local-only variable files (operator IPs and similar)
+*.local.auto.tfvars
+
+# Lock files are committed for the roots only; modules inherit their root's.
+modules/**/.terraform.lock.hcl
