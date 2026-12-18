@@ -75,6 +75,7 @@ flowchart TB
 | Reader | platform resource group | reading shared resources |
 | Key Vault Secrets User | platform Key Vault | the PostgreSQL administrator password |
 | Storage Blob Data Contributor | state container | its state file |
+| EventGrid EventSubscription Contributor | the IoT Hub's Event Grid system topic | subscribing its API to its devices' events |
 | Key Vault Secrets Officer | its own Key Vault | writing its secrets |
 
 The `github_oidc` module refuses Owner, User Access Administrator and RBAC Administrator, so no

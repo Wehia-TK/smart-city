@@ -1,0 +1,2 @@
+# Only for backend/tools/device_simulator.py (not part of the API image)
+paho-mqtt==2.2.0

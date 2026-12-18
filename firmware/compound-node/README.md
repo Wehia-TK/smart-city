@@ -1,4 +1,4 @@
-﻿# compound-node (ESP32): the access node
+# compound-node (ESP32): the access node
 
 One ESP32 that runs the **main gate** and the compound's only gated lot, **P1**:
 
@@ -88,6 +88,16 @@ Silence between those lines means every poll is succeeding: only failed polls ar
 ## What the server gets
 
 Each poll carries the fitted spots and any stuck barrier sensors, for example `GET /api/device/gate-node-01/poll?spots=P1-01:1,P1-02:0&faults=barrier-P1`. The server keeps them with the node's heartbeat (still two Redis commands per poll) and shows them only while the node is online. When the node goes quiet, P1's spots show as "sensor offline" in the API and fall back to reservation data.
+
+## Azure IoT Hub
+
+With `USE_IOT_HUB 1` in `config.h` the node connects to Azure IoT Hub over MQTT with TLS instead
+of polling (`iothub.h`): commands arrive as direct methods and are answered once they have run,
+and spot states go out when they change and every 60 s. It needs the **PubSubClient** library
+(2.8) and the time from NTP for its token. Get the host, device id and key from
+`scripts/iot-device.ps1`; see [`docs/runbooks/onboard-device.md`](../../docs/runbooks/onboard-device.md).
+Not yet tried on the board: until then, `backend/tools/device_simulator.py` speaks the same
+protocol.
 
 ## Laptop vs cloud
 

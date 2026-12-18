@@ -10,7 +10,7 @@ someone has followed it end to end.
 | `rollback.md` | Planned (phase 6) | A release is broken: switch back to the previous revision |
 | `rotate-secrets.md` | Planned (phase 9) | Rotating the signing secret, database passwords or device keys |
 | `stop-start-postgres.md` | Planned (phase 9) | Saving cost between demos |
-| `onboard-device.md` | Planned (phase 7) | Adding a new ESP32 node to IoT Hub |
+| [`onboard-device.md`](onboard-device.md) | Written, not yet tested end to end | Connecting an ESP32 node or the device simulator to IoT Hub |
 | `incident.md` | Planned (phase 9) | Something is down: where to look first |
 
 Until the Azure deployment exists, the local demo is covered by the

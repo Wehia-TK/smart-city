@@ -33,6 +33,7 @@ import uuid
 from datetime import date, datetime, timedelta
 from functools import wraps
 
+import iothub
 from flask import Flask, abort, g, jsonify, request, send_from_directory
 from itsdangerous import BadSignature, URLSafeSerializer
 
@@ -140,8 +141,8 @@ def refresh_shared_state():
     Writes always reload first (and, on PostgreSQL, lock the document until they save or end);
     reads reload at most every RELOAD_EVERY seconds."""
     global DB, _loaded_at
-    if not STORE.shared or request.method == "OPTIONS" or request.path.startswith("/api/device/"):
-        return  # device polls use their own tables/keys; reloading the whole document per poll is slow
+    if not STORE.shared or request.method == "OPTIONS" or request.path.startswith(("/api/device/", "/api/iot/")):
+        return  # device traffic uses its own tables/keys; reloading the whole document per poll is slow
     write = request.method != "GET"
     if write or time.time() - _loaded_at > RELOAD_EVERY:
         # Load outside `lock`: waiting for the row lock while holding the in-process lock could
@@ -546,8 +547,8 @@ def queue_barrier_open(location):
         if not device:
             return "offline"
         online = devices.is_online(transport, device)
-        transport.send_command(device, target, "open", hold_s=BARRIER_HOLD_S)
-        return "queued" if online else "offline"
+        cmd = transport.send_command(device, target, "open", hold_s=BARRIER_HOLD_S)
+        return "queued" if online or cmd.get("delivered") else "offline"
     except Exception:
         return "offline"
 
@@ -579,6 +580,30 @@ def device_ack(device):
     body = request.get_json(force=True)
     transport.ack(device, str(body.get("command_id", "")), bool(body.get("ok")))
     return jsonify(ok=True)
+
+
+@app.post("/api/iot/events")
+def iot_events():
+    """Event Grid webhook for the IoT Hub: node reports and connect/disconnect events (see
+    iothub.py). Event Grid calls it with ?key=<SC_EVENTGRID_KEY>, including for its handshake."""
+    expected = os.environ.get("SC_EVENTGRID_KEY", "")
+    given = request.args.get("key", "")
+    if not expected or not hmac.compare_digest(expected.encode(), given.encode()):
+        return jsonify(error="Bad event key"), 401
+    events = request.get_json(force=True, silent=True)
+    if isinstance(events, dict):
+        events = [events]
+    if not isinstance(events, list):
+        return jsonify(error="Expected a list of Event Grid events"), 400
+    handshake = iothub.validation_response(events)
+    if handshake:
+        return jsonify(handshake)
+    if not isinstance(transport, iothub.IotHubTransport):
+        return jsonify(error="IoT Hub is not configured on this server"), 409
+    handled = [d for d in (transport.handle_event(e) for e in events if isinstance(e, dict)) if d]
+    for device in handled:
+        NODE_CACHE.pop(device, None)  # show the new state on the next read, not after the cache expires
+    return jsonify(ok=True, handled=len(handled))
 
 
 def _clubhouse_checkin(token):

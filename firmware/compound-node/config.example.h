@@ -11,6 +11,14 @@
 #define DEVICE_ID "gate-node-01"
 #define DEVICE_KEY "demo-device-key"   // hosted app: the value set in SC_DEVICE_KEYS
 
+// ---- Azure IoT Hub instead of HTTP polling (1 = on). Needs the PubSubClient library.
+// Host, device id and key come from scripts/iot-device.ps1. With 1, SERVER_URL and DEVICE_KEY
+// are not used.
+#define USE_IOT_HUB 0
+#define IOT_HUB_HOST "iot-sc-platform-neu-xxxx.azure-devices.net"
+#define IOT_DEVICE_ID "staging-gate-node-01"
+#define IOT_DEVICE_KEY "c2VjcmV0LWRldmljZS1rZXk="   // base64, as IoT Hub gives it
+
 #define POLL_INTERVAL_MS 1000   // laptop demo. Hosted app: use 2000 or more, polls use the app's shared Redis quota (see README)
 #define HTTP_TIMEOUT_MS 2000    // hosted app: use 10000, a sleeping Vercel function can take seconds to answer
 

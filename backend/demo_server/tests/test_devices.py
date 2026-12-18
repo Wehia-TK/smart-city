@@ -178,3 +178,10 @@ def test_old_plain_heartbeat_value_still_reads(clock):
     t = devices.RedisTransport(fake, clock=clock)
     assert t.last_seen("gate-node-01") == 123.5
     assert t.report("gate-node-01") == {"ts": 123.5, "spots": {}, "faults": []}
+
+
+def test_iot_hub_presence_survives_every_storage(transport):
+    transport.touch("gate-node-01", {"P1-01": True}, [], online=False)
+    assert transport.report("gate-node-01")["online"] is False
+    transport.touch("gate-node-01", {"P1-01": True}, [])
+    assert "online" not in transport.report("gate-node-01")  # a polling node has no presence flag

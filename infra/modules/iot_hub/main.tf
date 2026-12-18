@@ -29,3 +29,14 @@ resource "azurerm_iothub_shared_access_policy" "service" {
   iothub_name         = azurerm_iothub.this.name
   service_connect     = true
 }
+
+# The hub's events (telemetry, connected, disconnected) for Event Grid. One system topic per hub;
+# each environment subscribes to it with a filter on its own device id prefix.
+resource "azurerm_eventgrid_system_topic" "this" {
+  name                = "${var.name}-events"
+  resource_group_name = var.resource_group_name
+  location            = var.location
+  source_resource_id  = azurerm_iothub.this.id
+  topic_type          = "Microsoft.Devices.IoTHubs"
+  tags                = var.tags
+}

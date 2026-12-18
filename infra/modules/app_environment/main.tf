@@ -69,6 +69,27 @@ resource "azurerm_key_vault_secret" "database_url" {
   expiration_date = var.secret_expiration_date
 }
 
+resource "random_password" "event_grid_key" {
+  length  = 40
+  special = false # goes into the webhook URL's query string
+}
+
+resource "azurerm_key_vault_secret" "iothub_connection_string" {
+  name            = "iothub-connection-string"
+  value           = var.iot_hub_connection_string
+  key_vault_id    = var.key_vault_id
+  content_type    = "text/plain"
+  expiration_date = var.secret_expiration_date
+}
+
+resource "azurerm_key_vault_secret" "event_grid_key" {
+  name            = "eventgrid-key"
+  value           = random_password.event_grid_key.result
+  key_vault_id    = var.key_vault_id
+  content_type    = "text/plain"
+  expiration_date = var.secret_expiration_date
+}
+
 # --------------------------------------------------------------------------- web app
 
 resource "azurerm_static_web_app" "web" {
@@ -111,6 +132,18 @@ resource "azurerm_container_app" "api" {
     key_vault_secret_id = azurerm_key_vault_secret.database_url.versionless_id
   }
 
+  secret {
+    name                = "iothub-connection-string"
+    identity            = var.api_identity_id
+    key_vault_secret_id = azurerm_key_vault_secret.iothub_connection_string.versionless_id
+  }
+
+  secret {
+    name                = "eventgrid-key"
+    identity            = var.api_identity_id
+    key_vault_secret_id = azurerm_key_vault_secret.event_grid_key.versionless_id
+  }
+
   ingress {
     external_enabled           = true
     target_port                = 8000
@@ -141,6 +174,21 @@ resource "azurerm_container_app" "api" {
       env {
         name  = "SC_CORS_ORIGINS"
         value = local.cors_origins
+      }
+
+      env {
+        name        = "SC_IOTHUB_CONNECTION_STRING"
+        secret_name = "iothub-connection-string"
+      }
+
+      env {
+        name  = "SC_IOTHUB_DEVICE_PREFIX"
+        value = var.environment
+      }
+
+      env {
+        name        = "SC_EVENTGRID_KEY"
+        secret_name = "eventgrid-key"
       }
 
       env {
@@ -188,4 +236,44 @@ resource "azurerm_container_app" "api" {
     # The deploy pipeline rolls out new images (by digest); Terraform owns everything else.
     ignore_changes = [template[0].container[0].image]
   }
+}
+
+# --------------------------------------------------------------------------- IoT Hub events
+
+# Event Grid checks the webhook when the subscription is created, so the API must be answering
+# first: give a newly created revision time to start.
+resource "time_sleep" "api_ready" {
+  depends_on      = [azurerm_container_app.api]
+  create_duration = "90s"
+}
+
+# Telemetry and connect/disconnect events of this environment's devices only
+# (device ids start with "<environment>-" on the shared hub).
+resource "azurerm_eventgrid_system_topic_event_subscription" "iot" {
+  name                  = "iot-to-api-${var.environment}"
+  system_topic          = var.iot_events_topic_name
+  resource_group_name   = var.platform_resource_group_name
+  event_delivery_schema = "EventGridSchema"
+  included_event_types = [
+    "Microsoft.Devices.DeviceTelemetry",
+    "Microsoft.Devices.DeviceConnected",
+    "Microsoft.Devices.DeviceDisconnected",
+  ]
+
+  subject_filter {
+    subject_begins_with = "devices/${var.environment}-"
+  }
+
+  webhook_endpoint {
+    url                               = "https://${azurerm_container_app.api.ingress[0].fqdn}/api/iot/events?key=${random_password.event_grid_key.result}"
+    max_events_per_batch              = 10
+    preferred_batch_size_in_kilobytes = 64
+  }
+
+  retry_policy {
+    max_delivery_attempts = 5
+    event_time_to_live    = 10 # minutes: a spot state older than that is not worth delivering
+  }
+
+  depends_on = [time_sleep.api_ready]
 }

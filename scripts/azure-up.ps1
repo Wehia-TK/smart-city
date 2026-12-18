@@ -9,7 +9,8 @@
        through the PostgreSQL firewall;
     2. stores the tenant, subscription and each environment's deploy identity as GitHub secrets,
        and sets AZURE_DEPLOY_ENABLED=true so the CD workflows deploy;
-    3. starts "CD staging" on develop, which pushes the image and applies envs/staging.
+    3. creates the staging gate node's IoT Hub identity (scripts/iot-device.ps1);
+    4. starts "CD staging" on develop, which pushes the image and applies envs/staging.
   Run scripts/azure-down.ps1 as soon as the test is over.
 
   Needs: az (logged in), terraform, gh (logged in, admin on the repository).
@@ -65,6 +66,11 @@ Invoke-Checked 'GitHub: deploy identities' {
 }
 Invoke-Checked 'GitHub: enable deployments' {
   gh variable set AZURE_DEPLOY_ENABLED --repo $Repository --body true
+}
+
+Invoke-Checked 'IoT Hub: staging gate node identity' {
+  & (Join-Path $PSScriptRoot 'iot-device.ps1') -Environment staging -Device gate-node-01
+  $global:LASTEXITCODE = 0
 }
 
 if (-not $SkipStagingDeploy) {

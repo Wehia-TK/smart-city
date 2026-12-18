@@ -48,6 +48,7 @@ module "deploy_identity" {
     # read shared resources and the database administrator password, read and write its state
     platform_reader   = { role = "Reader", scope = var.platform_resource_group_id }
     postgres_password = { role = "Key Vault Secrets User", scope = var.platform_key_vault_id }
+    iot_events        = { role = "EventGrid EventSubscription Contributor", scope = var.iot_events_topic_id }
     terraform_state   = { role = "Storage Blob Data Contributor", scope = var.state_container_id }
   }
 }

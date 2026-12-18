@@ -73,6 +73,11 @@ variable "platform_key_vault_id" {
   type        = string
 }
 
+variable "iot_events_topic_id" {
+  description = "Event Grid system topic of the IoT Hub; the deploy identity subscribes the API to it."
+  type        = string
+}
+
 variable "state_container_id" {
   description = "Blob container holding the Terraform state files."
   type        = string
