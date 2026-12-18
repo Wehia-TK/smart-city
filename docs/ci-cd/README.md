@@ -8,7 +8,7 @@ Pipelines, releases and the branching model. Workflows live in
 | Document | Status | Covers |
 |---|---|---|
 | [`pipelines.md`](pipelines.md) | CI written (phase 5); CD in phase 6 | Every workflow, its triggers and jobs, required checks, with a flowchart |
-| `release-process.md` | Planned (phase 6) | Release and hotfix step by step, versioning, changelog |
+| [`release-process.md`](release-process.md) | Written | Release and hotfix step by step, branches, promotion to production |
 
 ## Workflows today
 

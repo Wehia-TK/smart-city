@@ -1,18 +1,18 @@
 # Architecture
 
-How Smart Compound runs on Azure. The diagrams are Mermaid, drawn alongside phases 4–7 of the
-[DevOps plan](../devops-plan.md) and finished in phase 8.
+How Smart Compound runs on Azure. The diagrams are Mermaid (rendered by GitHub), finished in
+phase 8 of the [DevOps plan](../devops-plan.md).
 
 ## Contents
 
 | Document | Status | Covers |
 |---|---|---|
-| `overview.md` | Planned (phase 8) | Azure architecture diagram: shared platform and both environments; data model |
-| `environments.md` | Planned (phase 0.4 / 4) | Staging vs production, hostnames, region, domain |
-| `request-flow.md` | Planned (phase 8) | Browser and app → Static Web App → API → PostgreSQL |
-| `device-flow.md` | Planned (phase 7) | ESP32 → IoT Hub → Event Grid → API; direct methods back to the node |
-| `security.md` | Planned (phase 8) | Identities, secrets, Key Vault, scanning, threat notes |
-| `cost.md` | Planned (phase 9) | Monthly cost per resource, how to stop Postgres between demos |
+| [`overview.md`](overview.md) | Written | Every Azure resource, how they connect, the data model |
+| [`environments.md`](environments.md) | Written | Development vs staging vs production, region, domain |
+| [`request-flow.md`](request-flow.md) | Written | Browser and app → Static Web App → API → PostgreSQL; a gate scan end to end |
+| [`device-flow.md`](device-flow.md) | Written | ESP32 → IoT Hub → Event Grid → API; direct methods back; online/offline rules |
+| [`security.md`](security.md) | Written | Identities, secrets, Key Vault, where scanning runs, threat notes |
+| [`cost.md`](cost.md) | Estimates; real numbers after the first test cycles | Cost per resource, per test cycle, how to save more |
 
 ## Target architecture at a glance
 
