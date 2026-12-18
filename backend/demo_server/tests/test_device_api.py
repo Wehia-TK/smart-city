@@ -54,7 +54,7 @@ def test_poll_does_not_reload_db(client, monkeypatch):
     def boom():
         raise AssertionError("poll must not reload the DB blob")
 
-    monkeypatch.setattr(server, "REDIS_URL", "http://redis.invalid")
+    monkeypatch.setattr(server.STORE, "shared", True)   # behave like a shared store (Redis, PostgreSQL)
     monkeypatch.setattr(server, "load", boom)
     monkeypatch.setattr(server, "_loaded_at", 0)   # stale, so an ordinary GET would reload
     assert client.get(f"/api/device/{DEV}/poll", headers=KEY).status_code == 200

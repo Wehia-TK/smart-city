@@ -24,7 +24,8 @@ Each step lists what it produces and how we know it is done.
 | 0. Prerequisites | Done except 0.3 `az login` and 0.4 region and domain (waiting on the team) |
 | 1. GitHub governance | Done (2026-12-18) |
 | 2. Documentation skeleton and ADRs | Done (2026-12-18) |
-| 3–9 | Not started |
+| 3. Application readiness for Azure | Done (2026-12-18) |
+| 4–9 | Not started |
 
 ## Target architecture (summary)
 

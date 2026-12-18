@@ -1,5 +1,5 @@
 # Weekly dependency updates, opened against develop (Gitflow) with Conventional Commit titles.
-# Terraform and Docker are added when infra/ and the Dockerfile exist (devops plan, phases 3 and 4).
+# Terraform is added when infra/ exists (devops plan, phase 4).
 version: 2
 updates:
   - package-ecosystem: pip
@@ -29,6 +29,17 @@ updates:
     groups:
       dart:
         patterns: ["*"]
+
+  - package-ecosystem: docker
+    directory: /backend
+    target-branch: develop
+    schedule:
+      interval: weekly
+      day: monday
+    commit-message:
+      prefix: build
+      include: scope
+    labels: [dependencies, backend]
 
   - package-ecosystem: github-actions
     directory: /
