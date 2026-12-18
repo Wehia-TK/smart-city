@@ -42,11 +42,14 @@ def clock():
     return Clock()
 
 
-@pytest.fixture(params=["memory", "redis"])
+@pytest.fixture(params=["memory", "redis", "postgres"])
 def transport(request, clock):
     if request.param == "memory":
         return devices.MemoryTransport(clock=clock)
-    return devices.RedisTransport(FakeRedis(), clock=clock)
+    if request.param == "redis":
+        return devices.RedisTransport(FakeRedis(), clock=clock)
+    pg = request.getfixturevalue("pg_store")   # skipped without SC_TEST_DATABASE_URL
+    return devices.PostgresTransport(pg.connection, clock=clock)
 
 
 def test_send_then_take_returns_command_once(transport):
@@ -96,6 +99,8 @@ def test_device_key_from_env():
     assert devices.device_key("nope", {"SC_DEVICE_KEYS": "gate-node-01=k1"}) is None
     assert devices.device_key("gate-node-01", {}) == "demo-device-key"
     assert devices.device_key("gate-node-01", {"VERCEL": "1"}) is None
+    assert devices.device_key("gate-node-01", {"SC_ENV": "staging"}) is None
+    assert devices.device_key("gate-node-01", {"SC_ENV": "production"}) is None
 
 
 def test_device_for_target():

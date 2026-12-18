@@ -4,24 +4,30 @@ A small Flask API for the professor demo. It shares state between the laptop
 (security/admin) and the phone (resident), and serves the Flutter web build from
 ../../app/build/web when run locally.
 
-Storage:
-  - locally: a JSON file (data.json)
+Storage (see store.py):
+  - PostgreSQL when DATABASE_URL is set (Azure staging and production)
   - on Vercel: an Upstash Redis key when KV_REST_API_URL / KV_REST_API_TOKEN (or the
     UPSTASH_REDIS_REST_* equivalents, or the same names with a custom prefix such as S_) are set; otherwise /tmp, which is per-instance and
     resets on cold starts, so add the free Upstash integration for a stable demo.
+  - locally: a JSON file (data.json)
+
+Configuration (environment variables):
+  SC_ENV           development (default) | staging | production
+  SC_SECRET        signs login tokens and QR codes; required, and not the demo value, outside development
+  SC_CORS_ORIGINS  comma-separated web origins allowed to call the API; "*" by default in development only
+  SC_VERSION       build identifier shown by /api/health (the image's git tree SHA)
+  DATABASE_URL     PostgreSQL connection string
 
 Run:  python app.py            (listens on 0.0.0.0:5000)
 """
 import hashlib
 import hmac
-import json
 import math
 import os
 import random
 import sys
 import threading
 import time
-import urllib.request
 import uuid
 from datetime import date, datetime, timedelta
 from functools import wraps
@@ -32,18 +38,18 @@ from itsdangerous import BadSignature, URLSafeSerializer
 from seed import (ALERT_KINDS, FACILITIES, LOTS, MAINTENANCE_CATEGORIES, MAX_UPCOMING_BOOKINGS, MEMBER_COURT_DISCOUNT,
                   OPEN_LOTS, PARKING_EARLY_MIN, PLANS, POWER_W, SCHEMA, TARIFF, TECHNICIANS, TRAFFIC_BASELINE,
                   home_defaults, seed_data)
+import config
 import devices
-import redisenv
+import store
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DATA_FILE = os.environ.get("SC_DATA") or ("/tmp/sc-data.json" if os.environ.get("VERCEL")
                                           else os.path.join(HERE, "data.json"))
-REDIS_URL, REDIS_TOKEN = redisenv.redis_config(os.environ)   # also finds prefixed names such as S_KV_REST_API_URL
-REDIS_KEY = "smart-compound:db"
-RELOAD_EVERY = 4            # seconds; serverless instances re-read shared state this often for reads
+RELOAD_EVERY = 4            # seconds; instances sharing a store re-read it this often for reads
 WEB_DIR = os.path.normpath(os.path.join(HERE, "..", "..", "app", "build", "web"))
 
-SECRET = os.environ.get("SC_SECRET", "demo-secret-change-me")
+CONFIG = config.load(os.environ)   # refuses to start in staging/production with the demo secret
+SECRET = CONFIG.secret
 QR_KEY = hashlib.sha256((SECRET + ":qr").encode()).digest()
 MEMBER_QR_TTL = 45          # seconds; the app refreshes the personal QR every 30 s
 RIDE_HOURS_DEFAULT = 1
@@ -56,23 +62,13 @@ lock = threading.RLock()
 
 # --------------------------------------------------------------------------- store
 
-def redis(*command):
-    """One Upstash REST call, e.g. redis("GET", key)."""
-    req = urllib.request.Request(REDIS_URL, data=json.dumps(command).encode(), method="POST",
-                                 headers={"Authorization": f"Bearer {REDIS_TOKEN}", "Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=8) as res:
-        return json.loads(res.read())["result"]
+STORE = store.make_store(os.environ, DATA_FILE)
 
 
-def load():
-    if REDIS_URL:
-        raw = redis("GET", REDIS_KEY)
-        data = json.loads(raw) if raw else None
-    else:
-        data = None
-        if os.path.exists(DATA_FILE):
-            with open(DATA_FILE, encoding="utf8") as f:
-                data = json.load(f)
+def load(for_update=False):
+    """for_update: a write request; with PostgreSQL the row stays locked until save() or the end
+    of the request, so concurrent writers wait instead of overwriting each other."""
+    data = STORE.load(for_update=for_update)
     if not data or data.get("schema") != SCHEMA:
         data = seed_data()
         save(data)
@@ -84,32 +80,26 @@ def load():
 
 
 def save(data):
-    if REDIS_URL:
-        redis("SET", REDIS_KEY, json.dumps(data, separators=(",", ":")))
-        return
-    tmp = DATA_FILE + ".tmp"
-    with open(tmp, "w", encoding="utf8") as f:
-        json.dump(data, f, indent=1)
-    os.replace(tmp, DATA_FILE)
+    STORE.save(data)
 
 
 STORE_ERROR = None   # last storage failure, shown by /api/health; None when the store is fine
 
 
 def store_failed(exc):
-    """Remember a storage failure and log it (Vercel shows stderr in the function logs)."""
+    """Remember a storage failure and log it (stderr ends up in the platform's logs)."""
     global STORE_ERROR
     code = getattr(exc, "code", "")
     STORE_ERROR = f"{type(exc).__name__}{f' {code}' if code else ''}"
     print(f"[store] {STORE_ERROR}: {str(exc)[:120]}", file=sys.stderr)
 
 
-def safe_load(fallback):
-    """load(), but a Redis outage or a wrong URL/token must not take the whole app down: keep
+def safe_load(fallback, for_update=False):
+    """load(), but a store outage or a wrong URL/token must not take the whole app down: keep
     serving `fallback` (the data already in memory) and report the problem on /api/health."""
     global STORE_ERROR
     try:
-        data = load()
+        data = load(for_update) if for_update else load()
         STORE_ERROR = None
         return data
     except Exception as exc:
@@ -119,20 +109,36 @@ def safe_load(fallback):
 
 DB = safe_load(None) or seed_data()
 _loaded_at = time.time()
-transport = devices.make_transport(redis if REDIS_URL else None)   # ESP32 command channel, outside the DB blob
+transport = devices.make_transport(   # ESP32 command channel, outside the DB document
+    redis_call=STORE.call if isinstance(STORE, store.RedisStore) else None,
+    pg_connect=STORE.connection if isinstance(STORE, store.PostgresStore) else None)
 
 
 @app.before_request
 def refresh_shared_state():
-    """On Vercel several instances may serve requests; pick up writes made by the others.
-    Writes always reload first, reads at most every RELOAD_EVERY seconds."""
+    """With a shared store several instances serve requests; pick up writes made by the others.
+    Writes always reload first (and, on PostgreSQL, lock the document until they save or end);
+    reads reload at most every RELOAD_EVERY seconds."""
     global DB, _loaded_at
-    if not REDIS_URL or request.method == "OPTIONS" or request.path.startswith("/api/device/"):
-        return   # device polls use their own keys; reloading the whole blob per poll is slow and costly
-    if request.method != "GET" or time.time() - _loaded_at > RELOAD_EVERY:
+    if not STORE.shared or request.method == "OPTIONS" or request.path.startswith("/api/device/"):
+        return   # device polls use their own tables/keys; reloading the whole document per poll is slow
+    write = request.method != "GET"
+    if write or time.time() - _loaded_at > RELOAD_EVERY:
+        # Load outside `lock`: waiting for the row lock while holding the in-process lock could
+        # deadlock with a thread that holds the row lock and needs `lock` to finish.
+        fresh = safe_load(DB, for_update=write)
         with lock:
-            DB = safe_load(DB)
+            DB = fresh
             _loaded_at = time.time()
+
+
+@app.teardown_request
+def release_store(_exc):
+    """A write request that never saved (validation error, exception) must release its row lock."""
+    try:
+        STORE.end_request()
+    except Exception as exc:
+        store_failed(exc)
 
 
 def now():
@@ -229,10 +235,21 @@ RESIDENT_ROLES = ("owner", "member")
 
 @app.after_request
 def cors(resp):
-    # The Flutter dev server runs on another port during development.
-    resp.headers["Access-Control-Allow-Origin"] = "*"
+    """Cross-origin access for the web app. In development any origin may call the API (the
+    Flutter dev server runs on another port); in staging and production only the origins in
+    SC_CORS_ORIGINS, so a browser on another site cannot use the API."""
+    allowed = CONFIG.cors_origins
+    origin = request.headers.get("Origin")
+    if "*" in allowed:
+        resp.headers["Access-Control-Allow-Origin"] = "*"
+    elif origin and origin in allowed:
+        resp.headers["Access-Control-Allow-Origin"] = origin
+        resp.headers.add("Vary", "Origin")
+    else:
+        return resp
     resp.headers["Access-Control-Allow-Headers"] = "Authorization, Content-Type"
     resp.headers["Access-Control-Allow-Methods"] = "GET, POST, PUT, PATCH, DELETE, OPTIONS"
+    resp.headers["Access-Control-Max-Age"] = "600"
     return resp
 
 
@@ -270,10 +287,18 @@ def demo_reset():
 
 @app.get("/api/health")
 def health():
-    # "ephemeral" = Vercel without Upstash: every instance keeps its own copy of the data,
-    # so changes can appear and disappear between requests.
-    storage = "redis" if REDIS_URL else ("ephemeral" if DATA_FILE.startswith("/tmp") else "file")
-    return jsonify(ok=True, storage=storage, store_error=STORE_ERROR,
+    """Liveness and readiness in one: the pipeline's smoke test checks version, environment and
+    database. "ephemeral" storage = Vercel without Upstash: every instance keeps its own copy of
+    the data, so changes can appear and disappear between requests."""
+    try:
+        STORE.ping()
+        database = "ok"
+    except Exception as exc:
+        store_failed(exc)
+        database = "error"
+    return jsonify(ok=True, version=CONFIG.version, environment=CONFIG.environment,
+                   storage=STORE.kind, database=database, store_error=STORE_ERROR,
+                   device_transport=type(transport).__name__.replace("Transport", "").lower(),
                    devices_configured=len(devices.configured_devices()))
 
 

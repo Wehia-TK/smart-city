@@ -116,7 +116,71 @@ class RedisTransport:
         return None if raw is None else raw == "1"
 
 
-def make_transport(redis_call=None):
+class PostgresTransport:
+    """Commands, reports and acks in their own tables (see store.SCHEMA_SQL), outside the main
+    document for the same reason as the Redis keys. connect() returns a pooled connection
+    context manager that commits on exit."""
+
+    def __init__(self, connect, clock=time.time):
+        from psycopg.types.json import Jsonb
+        self.connect, self.clock, self._jsonb = connect, clock, Jsonb
+
+    def send_command(self, device, target, action, hold_s=5):
+        cmd = _new_command(device, target, action, hold_s, self.clock())
+        with self.connect() as conn:
+            conn.execute("DELETE FROM device_command WHERE ts < %s", (self.clock() - 30,))
+            conn.execute("INSERT INTO device_command (id, device, payload, ts) VALUES (%s, %s, %s, %s)",
+                         (cmd["id"], device, self._jsonb(cmd), cmd["ts"]))
+        return cmd
+
+    def take_commands(self, device, spots=None, faults=None):
+        with self.connect() as conn:
+            rows = conn.execute("DELETE FROM device_command WHERE device = %s RETURNING payload, ts",
+                                (device,)).fetchall()
+        self.touch(device, spots, faults)
+        cmds = [_as_dict(payload) for payload, _ in sorted(rows, key=lambda r: r[1])]
+        return [c for c in cmds if self.clock() - c["ts"] <= COMMAND_TTL_S]
+
+    def touch(self, device, spots=None, faults=None):
+        rep = _report(self.clock(), spots, faults)
+        with self.connect() as conn:
+            conn.execute("INSERT INTO device_report (device, report, ts) VALUES (%s, %s, %s) "
+                         "ON CONFLICT (device) DO UPDATE SET report = EXCLUDED.report, ts = EXCLUDED.ts",
+                         (device, self._jsonb(rep), rep["ts"]))
+
+    def report(self, device):
+        with self.connect() as conn:
+            row = conn.execute("SELECT report FROM device_report WHERE device = %s", (device,)).fetchone()
+        if not row:
+            return {}
+        data = _as_dict(row[0])
+        return _report(float(data.get("ts", 0)), data.get("spots"), data.get("faults"))
+
+    def last_seen(self, device):
+        return self.report(device).get("ts")
+
+    def ack(self, device, command_id, ok):
+        with self.connect() as conn:
+            conn.execute("DELETE FROM device_ack WHERE ts < %s", (self.clock() - 60,))
+            conn.execute("INSERT INTO device_ack (command_id, ok, ts) VALUES (%s, %s, %s) "
+                         "ON CONFLICT (command_id) DO UPDATE SET ok = EXCLUDED.ok, ts = EXCLUDED.ts",
+                         (command_id, bool(ok), self.clock()))
+
+    def ack_status(self, command_id):
+        with self.connect() as conn:
+            row = conn.execute("SELECT ok FROM device_ack WHERE command_id = %s AND ts >= %s",
+                               (command_id, self.clock() - 60)).fetchone()
+        return None if row is None else bool(row[0])
+
+
+def _as_dict(value):
+    """JSON columns come back decoded from psycopg; text from anything else."""
+    return value if isinstance(value, dict) else json.loads(value)
+
+
+def make_transport(redis_call=None, pg_connect=None):
+    if pg_connect:
+        return PostgresTransport(pg_connect)
     return RedisTransport(redis_call) if redis_call else MemoryTransport()
 
 
@@ -145,12 +209,14 @@ def configured_devices(env=os.environ):
 
 
 def device_key(device_id, env=os.environ):
-    """Shared secret for a node, from SC_DEVICE_KEYS. The demo key applies only off Vercel and
-    only when no keys are configured at all."""
+    """Shared secret for a node, from SC_DEVICE_KEYS. The demo key applies only to a local
+    development server (not on Vercel, not in staging or production) and only when no keys are
+    configured at all."""
     pairs = _parse_keys(env.get("SC_DEVICE_KEYS", ""))
     if device_id in pairs:
         return pairs[device_id]
-    if not pairs and "VERCEL" not in env and device_id == DEFAULT_DEVICE:
+    local_dev = "VERCEL" not in env and (env.get("SC_ENV") or "development").lower() == "development"
+    if not pairs and local_dev and device_id == DEFAULT_DEVICE:
         return DEMO_DEVICE_KEY
     return None
 
