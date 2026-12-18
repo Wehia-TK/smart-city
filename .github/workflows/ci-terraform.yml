@@ -1,0 +1,75 @@
+name: CI terraform
+
+# Static checks for infra/: format, validate every root, TFLint, Trivy config and the module
+# tests. No `terraform plan` here: the Azure resources only exist during a test cycle
+# (docs/infra/terraform.md), so there is no state to plan against. Called by ci.yml.
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  TF_VERSION: "1.17.3"
+  TFLINT_VERSION: "v0.66.0"
+  TF_IN_AUTOMATION: "true"
+
+jobs:
+  static:
+    name: fmt, validate, tflint
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: infra
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+      - name: fmt
+        run: terraform fmt -recursive -check -diff
+      - name: validate every root
+        run: |
+          for root in bootstrap platform envs/staging envs/prod; do
+            echo "::group::$root"
+            terraform -chdir="$root" init -backend=false -input=false -lockfile=readonly
+            terraform -chdir="$root" validate
+            echo "::endgroup::"
+          done
+      - uses: terraform-linters/setup-tflint@6ffdbaa3be476b3431f7275c26966ef32ff60337 # v6.3.2
+        with:
+          tflint_version: ${{ env.TFLINT_VERSION }}
+      - name: tflint
+        env:
+          GITHUB_TOKEN: ${{ github.token }}   # plugin download without rate limits
+        run: |
+          tflint --init
+          tflint --recursive --format compact
+
+  test:
+    name: terraform test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+      - name: Run module tests (mock providers, no Azure access)
+        run: |
+          status=0
+          for tests in infra/modules/*/tests; do
+            module=$(dirname "$tests")
+            echo "::group::$module"
+            terraform -chdir="$module" init -backend=false -input=false
+            terraform -chdir="$module" test || status=1
+            echo "::endgroup::"
+          done
+          exit $status

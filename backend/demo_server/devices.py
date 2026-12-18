@@ -8,6 +8,7 @@ call doubles as its heartbeat). Two backends behind one interface:
                      from the big DB blob on purpose: the blob is reloaded at most every few
                      seconds and rewritten whole, which would delay and clobber commands.
 """
+
 import json
 import os
 import threading
@@ -16,16 +17,22 @@ import uuid
 
 from seed import DEVICES
 
-COMMAND_TTL_S = 10       # a command nobody collected in this long is dropped, never run late
-ONLINE_WINDOW_S = 5      # a node that polled this recently counts as online
-NODE_STATE_WINDOW_S = 15 # spot states and faults stay valid this long: one slow poll must not drop P1 to the fallback
+COMMAND_TTL_S = 10  # a command nobody collected in this long is dropped, never run late
+ONLINE_WINDOW_S = 5  # a node that polled this recently counts as online
+NODE_STATE_WINDOW_S = 15  # spot states and faults stay valid this long: one slow poll must not drop P1 to the fallback
 DEFAULT_DEVICE = "gate-node-01"
 DEMO_DEVICE_KEY = "demo-device-key"
 
 
 def _new_command(device, target, action, hold_s, ts):
-    return {"id": uuid.uuid4().hex[:8], "device": device, "target": target, "action": action,
-            "hold_s": hold_s, "ts": ts}
+    return {
+        "id": uuid.uuid4().hex[:8],
+        "device": device,
+        "target": target,
+        "action": action,
+        "hold_s": hold_s,
+        "ts": ts,
+    }
 
 
 def _report(ts, spots, faults):
@@ -85,7 +92,7 @@ class RedisTransport:
 
     def take_commands(self, device, spots=None, faults=None):
         raw = self.redis("LPOP", f"sc:cmd:{device}", 20) or []
-        self.touch(device, spots, faults)   # one SET: heartbeat and report together
+        self.touch(device, spots, faults)  # one SET: heartbeat and report together
         cmds = [json.loads(r) for r in raw]
         return [c for c in cmds if self.clock() - c["ts"] <= COMMAND_TTL_S]
 
@@ -101,7 +108,7 @@ class RedisTransport:
             data = json.loads(raw)
         except ValueError:
             return {}
-        if isinstance(data, (int, float)):            # heartbeat written before reports existed
+        if isinstance(data, (int, float)):  # heartbeat written before reports existed
             return _report(float(data), None, None)
         return _report(float(data.get("ts", 0)), data.get("spots"), data.get("faults"))
 
@@ -123,20 +130,24 @@ class PostgresTransport:
 
     def __init__(self, connect, clock=time.time):
         from psycopg.types.json import Jsonb
+
         self.connect, self.clock, self._jsonb = connect, clock, Jsonb
 
     def send_command(self, device, target, action, hold_s=5):
         cmd = _new_command(device, target, action, hold_s, self.clock())
         with self.connect() as conn:
             conn.execute("DELETE FROM device_command WHERE ts < %s", (self.clock() - 30,))
-            conn.execute("INSERT INTO device_command (id, device, payload, ts) VALUES (%s, %s, %s, %s)",
-                         (cmd["id"], device, self._jsonb(cmd), cmd["ts"]))
+            conn.execute(
+                "INSERT INTO device_command (id, device, payload, ts) VALUES (%s, %s, %s, %s)",
+                (cmd["id"], device, self._jsonb(cmd), cmd["ts"]),
+            )
         return cmd
 
     def take_commands(self, device, spots=None, faults=None):
         with self.connect() as conn:
-            rows = conn.execute("DELETE FROM device_command WHERE device = %s RETURNING payload, ts",
-                                (device,)).fetchall()
+            rows = conn.execute(
+                "DELETE FROM device_command WHERE device = %s RETURNING payload, ts", (device,)
+            ).fetchall()
         self.touch(device, spots, faults)
         cmds = [_as_dict(payload) for payload, _ in sorted(rows, key=lambda r: r[1])]
         return [c for c in cmds if self.clock() - c["ts"] <= COMMAND_TTL_S]
@@ -144,9 +155,11 @@ class PostgresTransport:
     def touch(self, device, spots=None, faults=None):
         rep = _report(self.clock(), spots, faults)
         with self.connect() as conn:
-            conn.execute("INSERT INTO device_report (device, report, ts) VALUES (%s, %s, %s) "
-                         "ON CONFLICT (device) DO UPDATE SET report = EXCLUDED.report, ts = EXCLUDED.ts",
-                         (device, self._jsonb(rep), rep["ts"]))
+            conn.execute(
+                "INSERT INTO device_report (device, report, ts) VALUES (%s, %s, %s) "
+                "ON CONFLICT (device) DO UPDATE SET report = EXCLUDED.report, ts = EXCLUDED.ts",
+                (device, self._jsonb(rep), rep["ts"]),
+            )
 
     def report(self, device):
         with self.connect() as conn:
@@ -162,14 +175,17 @@ class PostgresTransport:
     def ack(self, device, command_id, ok):
         with self.connect() as conn:
             conn.execute("DELETE FROM device_ack WHERE ts < %s", (self.clock() - 60,))
-            conn.execute("INSERT INTO device_ack (command_id, ok, ts) VALUES (%s, %s, %s) "
-                         "ON CONFLICT (command_id) DO UPDATE SET ok = EXCLUDED.ok, ts = EXCLUDED.ts",
-                         (command_id, bool(ok), self.clock()))
+            conn.execute(
+                "INSERT INTO device_ack (command_id, ok, ts) VALUES (%s, %s, %s) "
+                "ON CONFLICT (command_id) DO UPDATE SET ok = EXCLUDED.ok, ts = EXCLUDED.ts",
+                (command_id, bool(ok), self.clock()),
+            )
 
     def ack_status(self, command_id):
         with self.connect() as conn:
-            row = conn.execute("SELECT ok FROM device_ack WHERE command_id = %s AND ts >= %s",
-                               (command_id, self.clock() - 60)).fetchone()
+            row = conn.execute(
+                "SELECT ok FROM device_ack WHERE command_id = %s AND ts >= %s", (command_id, self.clock() - 60)
+            ).fetchone()
         return None if row is None else bool(row[0])
 
 

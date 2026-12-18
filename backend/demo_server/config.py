@@ -3,10 +3,11 @@
 The server refuses to start in staging or production with a missing or demo signing secret, or
 without an explicit list of web origins: both would be easy mistakes to ship and hard to notice.
 """
+
 from dataclasses import dataclass
 
 ENVIRONMENTS = ("development", "staging", "production")
-DEMO_SECRET = "demo-secret-change-me"
+DEMO_SECRET = "demo-secret-change-me"  # noqa: S105 - local only; refused outside development
 MIN_SECRET_LENGTH = 32
 
 
@@ -50,5 +51,6 @@ def load(env):
     elif not origins:
         origins = ("*",)
 
-    return Config(environment=environment, secret=secret, cors_origins=origins,
-                  version=(env.get("SC_VERSION") or "dev").strip())
+    return Config(
+        environment=environment, secret=secret, cors_origins=origins, version=(env.get("SC_VERSION") or "dev").strip()
+    )

@@ -1,8 +1,9 @@
 """PostgresStore against a real database. Skipped unless SC_TEST_DATABASE_URL is set, e.g.
 
-    docker run -d --name sc-pg -e POSTGRES_PASSWORD=test -p 5433:5432 postgres:17-alpine
-    SC_TEST_DATABASE_URL=postgresql://postgres:test@localhost:5433/postgres pytest
+docker run -d --name sc-pg -e POSTGRES_PASSWORD=test -p 5433:5432 postgres:17-alpine
+SC_TEST_DATABASE_URL=postgresql://postgres:test@localhost:5433/postgres pytest
 """
+
 import threading
 import time
 
@@ -24,11 +25,11 @@ def test_ping(pg_store):
 def test_a_write_holds_the_row_until_it_saves(pg_store):
     """Two writers: the second waits for the first, then sees its change (no lost update)."""
     pg_store.save({"n": 0})
-    first = pg_store.load(for_update=True)            # this thread now holds the row lock
+    first = pg_store.load(for_update=True)  # this thread now holds the row lock
     seen_by_second = []
 
     def second_writer():
-        data = pg_store.load(for_update=True)          # blocks until the first writer saves
+        data = pg_store.load(for_update=True)  # blocks until the first writer saves
         seen_by_second.append(data["n"])
         data["n"] += 1
         pg_store.save(data)
@@ -38,7 +39,7 @@ def test_a_write_holds_the_row_until_it_saves(pg_store):
     time.sleep(0.5)
     assert seen_by_second == [], "the second writer must wait for the row lock"
     first["n"] += 1
-    pg_store.save(first)                                # releases the lock
+    pg_store.save(first)  # releases the lock
     t.join(timeout=10)
     assert seen_by_second == [1]
     assert pg_store.load() == {"n": 2}
@@ -59,15 +60,17 @@ def test_end_request_releases_a_lock_that_was_never_saved(pg_store):
     t.start()
     time.sleep(0.3)
     assert not done
-    pg_store.end_request()                              # e.g. a request that failed validation
+    pg_store.end_request()  # e.g. a request that failed validation
     t.join(timeout=10)
     assert done and pg_store.load() == {"n": 5}
 
 
 def test_make_store_prefers_postgres(pg_store, tmp_path):
     from conftest import TEST_DATABASE_URL
-    pg = store.make_store({"DATABASE_URL": TEST_DATABASE_URL, "KV_REST_API_URL": "x", "KV_REST_API_TOKEN": "y"},
-                          str(tmp_path / "d.json"))
+
+    pg = store.make_store(
+        {"DATABASE_URL": TEST_DATABASE_URL, "KV_REST_API_URL": "x", "KV_REST_API_TOKEN": "y"}, str(tmp_path / "d.json")
+    )
     try:
         assert pg.kind == "postgres" and pg.shared
     finally:

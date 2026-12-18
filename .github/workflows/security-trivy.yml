@@ -1,0 +1,81 @@
+name: Security (Trivy)
+
+# Scans the whole repository on every pull request, on pushes to develop/main and weekly:
+# - fs: Python and Dart dependency vulnerabilities and committed secrets
+# - config: Terraform, Dockerfile and Kubernetes-style misconfigurations
+# All findings go to the Security tab (code scanning). The `trivy` job fails the check on HIGH or
+# CRITICAL findings that have a fix available. Accepted risks: .trivyignore (with expiry dates).
+on:
+  pull_request:
+  push:
+    branches: [develop, main]
+  schedule:
+    - cron: "23 4 * * 1"   # Mondays 04:23 UTC: new CVEs in unchanged dependencies
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: trivy-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  TRIVY_IMAGE: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+
+jobs:
+  trivy:
+    name: trivy
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      security-events: write   # upload SARIF to code scanning
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Cache the vulnerability database
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/trivy
+          key: trivy-db-${{ github.run_id }}
+          restore-keys: trivy-db-
+      - name: Prepare
+        run: mkdir -p ~/.cache/trivy results
+      - name: Report all findings (SARIF)
+        run: |
+          trivy() {
+            docker run --rm -v "$PWD:/src" -w /src -v "$HOME/.cache/trivy:/root/.cache/trivy" "$TRIVY_IMAGE" "$@"
+          }
+          trivy fs --quiet --scanners vuln,secret --ignorefile .trivyignore \
+            --skip-dirs recovered --skip-dirs .superpowers \
+            --format sarif --output results/fs.sarif .
+          trivy config --quiet --ignorefile .trivyignore \
+            --skip-dirs recovered --skip-dirs .superpowers \
+            --format sarif --output results/config.sarif .
+      - name: Upload to code scanning (fs)
+        if: always() && hashFiles('results/fs.sarif') != ''
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: results/fs.sarif
+          category: trivy-fs
+      - name: Upload to code scanning (config)
+        if: always() && hashFiles('results/config.sarif') != ''
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: results/config.sarif
+          category: trivy-config
+      - name: Gate on HIGH/CRITICAL with a fix available
+        run: |
+          trivy() {
+            docker run --rm -v "$PWD:/src" -w /src -v "$HOME/.cache/trivy:/root/.cache/trivy" "$TRIVY_IMAGE" "$@"
+          }
+          status=0
+          trivy fs --quiet --scanners vuln,secret --ignorefile .trivyignore \
+            --skip-dirs recovered --skip-dirs .superpowers \
+            --ignore-unfixed --severity HIGH,CRITICAL --exit-code 1 . || status=1
+          trivy config --quiet --ignorefile .trivyignore \
+            --skip-dirs recovered --skip-dirs .superpowers \
+            --severity HIGH,CRITICAL --exit-code 1 . || status=1
+          exit $status

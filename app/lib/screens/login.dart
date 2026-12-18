@@ -55,10 +55,12 @@ class _LoginScreenState extends State<LoginScreen> {
                   child: const Icon(Icons.apartment_rounded, color: Colors.white, size: 30),
                 ),
                 const SizedBox(width: 14),
-                const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text('Smart Compound', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
-                  Text('Residents · Security · Management', style: TextStyle(color: Color(0xFF667085))),
-                ]),
+                const Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text('Smart Compound', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
+                    Text('Residents · Security · Management', style: TextStyle(color: Color(0xFF667085))),
+                  ]),
+                ),
               ]),
               const SizedBox(height: 36),
               TextField(

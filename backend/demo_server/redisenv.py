@@ -5,10 +5,8 @@ or S_REST_API_URL), so besides the plain names we accept any prefix in front of 
 The read-only token is never used: the server has to write.
 """
 
-EXACT = (("KV_REST_API_URL", "KV_REST_API_TOKEN"),
-         ("UPSTASH_REDIS_REST_URL", "UPSTASH_REDIS_REST_TOKEN"))
-SUFFIXES = (("REST_API_URL", "REST_API_TOKEN"),
-            ("REDIS_REST_URL", "REDIS_REST_TOKEN"))
+EXACT = (("KV_REST_API_URL", "KV_REST_API_TOKEN"), ("UPSTASH_REDIS_REST_URL", "UPSTASH_REDIS_REST_TOKEN"))
+SUFFIXES = (("REST_API_URL", "REST_API_TOKEN"), ("REDIS_REST_URL", "REDIS_REST_TOKEN"))
 
 
 def redis_config(env):

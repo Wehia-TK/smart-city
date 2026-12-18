@@ -16,6 +16,7 @@ Interface:
   kind            "postgres" | "redis" | "file" | "ephemeral"
   shared          True when several processes share the data (reload it per request)
 """
+
 import json
 import os
 import threading
@@ -29,10 +30,11 @@ DOC_ID = "smart-compound"
 class FileStore:
     shared = False
 
-    def __init__(self, path):
+    def __init__(self, path, ephemeral=False):
         self.path = path
         # "ephemeral" = Vercel without a shared store: each instance keeps its own copy in /tmp.
-        self.kind = "ephemeral" if path.startswith("/tmp") else "file"
+        # Decided by the platform, not the path: CI and Linux test runs also use /tmp.
+        self.kind = "ephemeral" if ephemeral else "file"
 
     def load(self, for_update=False):
         if not os.path.exists(self.path):
@@ -63,10 +65,13 @@ class RedisStore:
 
     def call(self, *command):
         """One Upstash REST call, e.g. call("GET", key)."""
-        req = urllib.request.Request(self.url, data=json.dumps(command).encode(), method="POST",
-                                     headers={"Authorization": f"Bearer {self.token}",
-                                              "Content-Type": "application/json"})
-        with urllib.request.urlopen(req, timeout=8) as res:
+        req = urllib.request.Request(  # noqa: S310 - fixed https URL from configuration
+            self.url,
+            data=json.dumps(command).encode(),
+            method="POST",
+            headers={"Authorization": f"Bearer {self.token}", "Content-Type": "application/json"},
+        )
+        with urllib.request.urlopen(req, timeout=8) as res:  # noqa: S310 - same request
             return json.loads(res.read())["result"]
 
     def load(self, for_update=False):
@@ -118,9 +123,10 @@ class PostgresStore:
         from psycopg_pool import ConnectionPool
 
         self._jsonb = Jsonb
-        self.pool = ConnectionPool(dsn, min_size=1, max_size=pool_size, open=True,
-                                   kwargs={"connect_timeout": 5}, name="smart-compound")
-        self._local = threading.local()   # the connection holding this thread's row lock, if any
+        self.pool = ConnectionPool(
+            dsn, min_size=1, max_size=pool_size, open=True, kwargs={"connect_timeout": 5}, name="smart-compound"
+        )
+        self._local = threading.local()  # the connection holding this thread's row lock, if any
         with self.pool.connection() as conn:
             conn.execute(SCHEMA_SQL)
 
@@ -129,11 +135,10 @@ class PostgresStore:
 
     def load(self, for_update=False):
         if for_update:
-            self.end_request()                       # never hold two locks on one thread
+            self.end_request()  # never hold two locks on one thread
             conn = self.pool.getconn()
             try:
-                row = conn.execute("SELECT data FROM app_document WHERE id = %s FOR UPDATE",
-                                   (DOC_ID,)).fetchone()
+                row = conn.execute("SELECT data FROM app_document WHERE id = %s FOR UPDATE", (DOC_ID,)).fetchone()
             except Exception:
                 conn.rollback()
                 self.pool.putconn(conn)
@@ -145,8 +150,10 @@ class PostgresStore:
         return row[0] if row else None
 
     def save(self, data):
-        sql = ("INSERT INTO app_document (id, data, updated_at) VALUES (%s, %s, now()) "
-               "ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data, updated_at = now()")
+        sql = (
+            "INSERT INTO app_document (id, data, updated_at) VALUES (%s, %s, now()) "
+            "ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data, updated_at = now()"
+        )
         conn = getattr(self._local, "conn", None)
         if conn is not None:
             self._local.conn = None
@@ -187,4 +194,4 @@ def make_store(env, data_file):
     url, token = redisenv.redis_config(env)
     if url:
         return RedisStore(url, token)
-    return FileStore(data_file)
+    return FileStore(data_file, ephemeral=bool(env.get("VERCEL")))

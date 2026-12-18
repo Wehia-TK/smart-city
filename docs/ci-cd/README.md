@@ -7,13 +7,15 @@ Pipelines, releases and the branching model. Workflows live in
 
 | Document | Status | Covers |
 |---|---|---|
-| `pipelines.md` | Planned (phases 5–6) | Every workflow, its triggers and jobs, with flowcharts |
+| [`pipelines.md`](pipelines.md) | CI written (phase 5); CD in phase 6 | Every workflow, its triggers and jobs, required checks, with a flowchart |
 | `release-process.md` | Planned (phase 6) | Release and hotfix step by step, versioning, changelog |
 
 ## Workflows today
 
 | Workflow | Runs on | Does |
 |---|---|---|
+| `ci.yml` | every pull request, pushes to `develop`/`main` | Runs the backend, frontend, firmware and Terraform pipelines for the parts that changed; `ci-passed` gate |
+| `security-trivy.yml` | every pull request, pushes, weekly | Trivy fs and config scans, SARIF to the Security tab |
 | `conventions.yml` | every pull request | Gitflow branch targets, Conventional Commit title and commits |
 | `actions-lint.yml` | changes under `.github/` | actionlint and zizmor (workflow security audit) |
 | `docs.yml` | changes to Markdown | markdownlint and an internal link check |

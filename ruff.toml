@@ -1,0 +1,26 @@
+# Python lint and format rules for the backend (CI: ci-backend.yml). Run `ruff check` and
+# `ruff format` from the repository root.
+target-version = "py313"
+line-length = 120
+extend-exclude = ["recovered", ".superpowers"]
+
+[lint]
+select = [
+  "E", "W",  # pycodestyle
+  "F",       # pyflakes
+  "I",       # import order
+  "B",       # bugbear
+  "UP",      # pyupgrade
+  "S",       # bandit security checks
+  "RUF100",  # unused noqa comments
+]
+ignore = [
+  "E501",    # line length is the formatter's job
+  "S311",    # random only drives simulated sensors and seed data; secrets come from hmac/secrets
+]
+
+[lint.per-file-ignores]
+"backend/demo_server/tests/**" = ["S101", "S105", "S106"]  # asserts and test passwords
+
+[lint.isort]
+known-first-party = ["app", "config", "devices", "redisenv", "seed", "store"]

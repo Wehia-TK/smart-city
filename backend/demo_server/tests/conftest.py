@@ -1,4 +1,5 @@
 """Test setup: import the demo server against a throwaway data file, never the real one."""
+
 import os
 import sys
 import tempfile
@@ -17,7 +18,6 @@ for key in list(os.environ):
 
 import pytest  # noqa: E402  (after the environment is prepared above)
 
-
 TEST_DATABASE_URL = os.environ.get("SC_TEST_DATABASE_URL")
 
 
@@ -26,6 +26,7 @@ def _pg_store_session():
     if not TEST_DATABASE_URL:
         pytest.skip("set SC_TEST_DATABASE_URL to run the PostgreSQL tests")
     import store
+
     pg = store.PostgresStore(TEST_DATABASE_URL, pool_size=4)
     yield pg
     pg.pool.close()
@@ -44,6 +45,7 @@ def pg_store(_pg_store_session):
 def _fresh_node_cache():
     """The server caches node reports for 2 s; never let one test see another's."""
     import app
+
     app.NODE_CACHE.clear()
     yield
     app.NODE_CACHE.clear()

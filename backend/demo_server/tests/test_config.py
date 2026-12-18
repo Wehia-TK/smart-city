@@ -36,8 +36,14 @@ def test_deployed_environments_need_explicit_origins():
 
 
 def test_valid_production_config():
-    cfg = config.load({"SC_ENV": "Production", "SC_SECRET": SECRET, "SC_VERSION": "abc123",
-                       "SC_CORS_ORIGINS": f" {ORIGIN}/ , https://staging.example.com "})
+    cfg = config.load(
+        {
+            "SC_ENV": "Production",
+            "SC_SECRET": SECRET,
+            "SC_VERSION": "abc123",
+            "SC_CORS_ORIGINS": f" {ORIGIN}/ , https://staging.example.com ",
+        }
+    )
     assert cfg.environment == "production" and cfg.deployed
     assert cfg.cors_origins == (ORIGIN, "https://staging.example.com")
     assert cfg.version == "abc123"
