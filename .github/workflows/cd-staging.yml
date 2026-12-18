@@ -1,0 +1,61 @@
+name: CD staging
+
+# Every push to develop or release/*: build the API image once (tagged by tree SHA) and, while an
+# Azure test cycle is running (repository variable AZURE_DEPLOY_ENABLED = true), push it and
+# deploy staging. Between test cycles only the build, scan and SBOM run (docs/ci-cd/pipelines.md).
+on:
+  push:
+    branches: [develop, "release/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-staging
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: build
+    uses: ./.github/workflows/build-backend.yml
+    with:
+      push: ${{ vars.AZURE_DEPLOY_ENABLED == 'true' }}
+      environment: staging
+    secrets: inherit # zizmor: ignore[secrets-inherit] -- same-repo reusable workflow; it needs the environment-level AZURE_CLIENT_ID, which cannot be passed explicitly
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+
+  deploy:
+    name: deploy
+    needs: build
+    if: vars.AZURE_DEPLOY_ENABLED == 'true'
+    uses: ./.github/workflows/deploy.yml
+    with:
+      environment: staging
+      image: ${{ needs.build.outputs.image }}
+      tree_sha: ${{ needs.build.outputs.tree_sha }}
+    secrets: inherit # zizmor: ignore[secrets-inherit] -- same-repo reusable workflow; it needs the environment-level AZURE_CLIENT_ID, which cannot be passed explicitly
+    permissions:
+      contents: read
+      id-token: write
+
+  skipped:
+    name: azure is down
+    needs: build
+    if: vars.AZURE_DEPLOY_ENABLED != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Explain
+        env:
+          TREE_SHA: ${{ needs.build.outputs.tree_sha }}
+        run: |
+          {
+            echo "### Not deployed"
+            echo "No Azure test cycle is running (AZURE_DEPLOY_ENABLED is not true)."
+            echo "Image for tree \`$TREE_SHA\` was built and scanned; its SBOM is attached to this run."
+            echo "Start a test cycle with \`scripts/azure-up.ps1\`, then re-run this workflow."
+          } >> "$GITHUB_STEP_SUMMARY"

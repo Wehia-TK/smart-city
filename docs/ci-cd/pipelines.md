@@ -60,6 +60,19 @@ are destroyed afterwards ([Terraform: test cycle](../infra/terraform.md)), so th
 plan against and every plan would show the full environment being created. Plans run as part of
 the deploy pipeline (phase 6) right before an apply.
 
+## Deployments
+
+| Workflow | Runs on | Does |
+|---|---|---|
+| `cd-staging.yml` | push to `develop` or `release/**`, manual | `build-backend.yml` (image tagged by tree SHA, Trivy scan, CycloneDX SBOM; push and provenance attestation while Azure is up), then `deploy.yml` for `staging` |
+| `cd-production.yml` | started by `release.yml` on the new tag, or by hand on a tag | finds the image staging ran by tree SHA (no rebuild, fails if missing), re-scans it, `deploy.yml` for `Production` |
+| `deploy.yml` | called | OIDC login, opens the database firewall for the runner, `terraform plan` + `apply` for the environment root, builds the web app against its API (`build-frontend.yml`), rolls out the image by digest, smoke tests `/api/health` (must report the tree SHA) and rolls back to the previous image on failure, uploads the web app and smoke tests it |
+
+Azure only exists during test cycles, so pushes and deploys run only while the repository
+variable `AZURE_DEPLOY_ENABLED` is `true` (set by `scripts/azure-up.ps1`, cleared by
+`scripts/azure-down.ps1`). Otherwise the build, scan and SBOM still run and the summary says
+nothing was deployed. Every deploy uses `concurrency: deploy-<environment>`.
+
 ## Local equivalents
 
 ```powershell
