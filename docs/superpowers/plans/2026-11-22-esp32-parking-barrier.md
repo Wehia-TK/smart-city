@@ -45,10 +45,12 @@
 ### Task 1: Device transport layer
 
 **Files:**
+
 - Create: `backend/demo_server/devices.py`, `backend/demo_server/tests/conftest.py`, `backend/demo_server/tests/test_devices.py`, `requirements-dev.txt`
 - Modify: `backend/demo_server/seed.py` (add after `LOT_SIZES`)
 
 **Interfaces:**
+
 - Produces (`devices.py`):
   - constants `COMMAND_TTL_S = 10`, `ONLINE_WINDOW_S = 5`
   - `class MemoryTransport(clock=time.time)` and `class RedisTransport(redis_call, clock=time.time)`, both with:
@@ -79,10 +81,12 @@
 ### Task 2: Device poll/ack API
 
 **Files:**
+
 - Modify: `backend/demo_server/app.py` (near `refresh_shared_state` ~line 98, and a new section after the gate routes ~line 397)
 - Test: `backend/demo_server/tests/test_device_api.py`
 
 **Interfaces:**
+
 - Consumes: Task 1's `make_transport`, `device_key`, `is_online`.
 - Produces in `app.py`: module-level `transport = devices.make_transport(redis if REDIS_URL else None)`; `@require_device` decorator (reads `X-Device-Key`, compares with `hmac.compare_digest`, 401 on missing/wrong/unknown device); routes `GET /api/device/<device>/poll` returning `{"commands": [...]}` and `POST /api/device/<device>/ack` with body `{"command_id": str, "ok": bool}` returning `{"ok": true}`.
 
@@ -100,10 +104,12 @@
 ### Task 3: Queue an open command on a granted gate or lot scan
 
 **Files:**
+
 - Modify: `backend/demo_server/app.py` (`gate_scan`, ~line 383)
 - Test: `backend/demo_server/tests/test_gate_barrier.py`
 
 **Interfaces:**
+
 - Consumes: Task 1's `device_for_target`, `is_online`; Task 2's `app.transport`.
 - Produces: `queue_barrier_open(location: str) -> str` (returns `"queued"` or `"offline"`). A scan response with `decision == "granted"` at location `gate`, `P1` or `P2` carries `barrier`. The stored gate-log event is not modified (return a copy). Denied and clubhouse results get no `barrier` key.
 
@@ -127,9 +133,11 @@
 ### Task 4: Barrier firmware module
 
 **Files:**
+
 - Create: `firmware/compound-node/barrier.h`
 
 **Interfaces:**
+
 - Produces: `class Barrier` with `void begin(uint8_t pin, const char* target)`, `bool handles(const char* target) const`, `void open(uint32_t holdMs)`, `void update()`, `bool isOpen() const`. Defaults: closed angle 0, open angle 90 (constants at the top of the file). `open()` clamps `holdMs` to 1000-15000 and, if already open, restarts the hold instead of stacking. `update()` closes when `(int32_t)(millis() - closeAt) >= 0` (rollover-safe). No `delay()`.
 
 - [ ] **Step 1: Implement `barrier.h`** using `ESP32Servo` (`attach` with 500-2400 µs). `begin` writes the closed angle.
@@ -139,10 +147,12 @@
 ### Task 5: Node sketch, config and end-to-end check
 
 **Files:**
+
 - Create: `firmware/compound-node/compound-node.ino`, `firmware/compound-node/config.example.h`, `firmware/compound-node/README.md`
 - Modify: `.gitignore` (add `firmware/**/config.h`), `docs/hardware-bom.md` (merge §1 gate and §2 parking into one node `gate-node-01`: one ESP32 (-260), the MG996R gate servo plus one SG90 per lot, a 5 V supply of at least 3 A; keep the IR beam, button and LCD listed as the next modules), `docs/demo-guide.md` (short "Real barrier" step)
 
 **Interfaces:**
+
 - Consumes: Task 4's `Barrier`; the Task 2 HTTP API (`GET .../poll` JSON `{"commands":[{id,target,action,hold_s}]}`, `POST .../ack` `{command_id, ok}`).
 - Produces: `config.example.h` defines `WIFI_SSID`, `WIFI_PASSWORD`, `SERVER_URL`, `DEVICE_ID` (`"gate-node-01"`), `DEVICE_KEY`, `POLL_INTERVAL_MS` (1000), `HTTP_TIMEOUT_MS` (2000), `ALLOW_INSECURE_TLS` (0), `ROOT_CA` (PEM string, empty by default), `PIN_BARRIER_GATE` (21), `PIN_BARRIER_P1` (18), `PIN_BARRIER_P2` (19).
 

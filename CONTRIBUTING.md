@@ -94,7 +94,7 @@ are pinned to full commit SHAs with the version in a comment; Dependabot keeps b
 
 ## Commit messages (Conventional Commits)
 
-```
+```text
 <type>(<optional scope>)<optional !>: <description>
 
 <optional body>
@@ -123,7 +123,7 @@ are pinned to full commit SHAs with the version in a comment; Dependabot keeps b
 
 **Examples**
 
-```
+```text
 feat(parking): show live spot states from the node sensors
 fix(firmware): cut the servo signal after each move so idle servos cannot creep
 docs(hardware): add the parking-node BOM

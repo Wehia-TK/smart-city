@@ -44,11 +44,13 @@
 ### Task 1: P1-only lots on the server
 
 **Files:**
+
 - Modify: `backend/demo_server/seed.py` (lines ~62-71 constants, ~248-256 seed reservation, `SCHEMA` at line 17)
 - Modify: `backend/demo_server/app.py` (`gate_scan` ~line 425, `reserve_spot` error text ~line 817)
 - Test: `backend/demo_server/tests/test_gate_barrier.py`, `tests/test_devices.py`, `tests/test_device_api.py`
 
 **Interfaces:**
+
 - Produces: `LOTS == {"P1": ...}`, `LOT_SIZES == {"P1": 4, "P3": 32}`, `DEVICES` as in Global Constraints, `SCHEMA = 7`. `gate_scan` accepts `location` in `{None, "gate", "clubhouse", "P1"}` only.
 
 - [ ] **Step 1: Write failing tests** (in `test_gate_barrier.py` unless noted):
@@ -64,10 +66,12 @@
 ### Task 2: Node state in the heartbeat
 
 **Files:**
+
 - Modify: `backend/demo_server/devices.py`, `backend/demo_server/app.py` (`device_poll`)
 - Test: `backend/demo_server/tests/test_devices.py`, `tests/test_device_api.py`
 
 **Interfaces:**
+
 - Produces (`devices.py`):
   - `parse_node_report(device: str, spots_q: str | None, faults_q: str | None) -> tuple[dict[str, bool], list[str]]`: keeps only the device's `spots` ids and `modules` targets; ignores everything else.
   - both transports: `touch(device, spots=None, faults=None)`; `last_seen(device) -> float | None` unchanged in meaning; new `report(device) -> dict` returning `{"ts": float, "spots": {...}, "faults": [...]}` or `{}`.
@@ -87,10 +91,12 @@
 ### Task 3: Effective occupancy, cache, faults in the API
 
 **Files:**
+
 - Modify: `backend/demo_server/app.py` (`parking()` ~line 741, `reserve_spot()` ~line 845)
 - Test: Create `backend/demo_server/tests/test_parking_sensors.py`
 
 **Interfaces:**
+
 - Consumes: Task 2's `node_state`.
 - Produces (`app.py`): `NODE_CACHE_S = 2`; `cached_node_state() -> dict` (per-instance, keyed by device, refreshed after 2 s); `effective_spot(s: dict, held: dict, node: dict) -> tuple[bool, str]` returning `(occupied, sensor)` with sensor `"live" | "offline" | "simulated"`. `/api/parking` spots gain `sensor`; lot P1 gains `barrier_fault: bool`; top level gains `gate_barrier_fault: bool`.
 
@@ -109,9 +115,11 @@
 ### Task 4: App and docs follow one gated lot
 
 **Files:**
+
 - Modify: `app/lib/screens/resident/parking_tab.dart` (lines ~9, ~132, ~311), `app/lib/screens/security_shell.dart` (~89, ~143, ~238), `app/web/three/compound.html` (lot rectangle ~155, spots ~709-717, lot barriers ~748, routes ~827 and ~963-970, camera targets ~1636), `docs/demo-guide.md` (step 19 and the "Real barriers" section)
 
 **Interfaces:**
+
 - Consumes: Task 3's `barrier_fault` / `gate_barrier_fault` from `/api/parking`.
 
 - [ ] **Step 1: Flutter.** Reserve sheet shows only P1 (one full-width `_LotOption`); section title "Reserved spots in P1". Security console drops the P2 chip and the `'P2'` result case; it fetches `/api/parking` with the existing refresh and shows a red warning line "P1 barrier sensor blocked, check the lane" / "Main gate sensor blocked, check the lane" while the flag is set.
@@ -123,10 +131,12 @@
 ### Task 5: Firmware: spot sensors, LEDs, interlock, exit, faults
 
 **Files:**
+
 - Create: `firmware/compound-node/spots.h`
 - Modify: `firmware/compound-node/barrier.h`, `compound-node.ino`, `config.example.h`; the git-ignored `config.h` gets the same new keys with the user's values kept.
 
 **Interfaces:**
+
 - Produces:
   - `spots.h`: `struct SpotConfig { const char* id; uint8_t sensorPin, greenPin, redPin; };` `class Spots { void begin(const SpotConfig* cfg, size_t n, const char* const* fitted, size_t nFitted); void update(); size_t report(char* out, size_t len) const; };` `report` writes `P1-01:1,P1-02:0` for fitted spots only.
   - `barrier.h`: `begin(uint8_t servoPin, const char* target, int8_t interlockPin = -1, int8_t exitPin = -1)`; `bool faulted() const`; existing `open/update/handles/isOpen` unchanged in signature.
@@ -152,6 +162,7 @@
 ### Task 7: Schematic, README and BOM
 
 **Files:**
+
 - Create: `hardware/access-node/access-node.kicad_sch`, `hardware/access-node/access-node.pdf` (generator script kept in the scratchpad, adapted from `gen_p1_sch.py`)
 - Delete: `hardware/p1-node/`
 - Modify: `firmware/compound-node/README.md` (wiring table, sensor tuning, partial-hardware behaviour), `docs/hardware-bom.md` (TCRT5000 x 8, 8 LEDs and resistors; drop the P2 servo and the parking HC-SR04s)

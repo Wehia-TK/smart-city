@@ -1,6 +1,7 @@
 # Professor Demo: Run Guide
 
 ## Before the meeting
+
 1. **Same WiFi:** the laptop and phone must be on the same network. Bring a phone hotspot as a backup, and connect the laptop to it.
 2. Double-click **`start-demo.bat`**. The window prints two addresses:
    - **Laptop:** `http://localhost:5000`. Use this address for security and admin, because the webcam only works on `localhost`.
@@ -39,6 +40,7 @@
 | 22 | — | Open **`docs/Smart-Compound-Architecture.pdf`** (one page) | "This is what's built, what's simulated, and how each part becomes ESP32 + Azure." |
 
 ### The live 3D gate (works alongside steps 4–8)
+
 - The security console's map starts **at the main gate**. When a resident creates a visitor or Uber pass, or security registers a courier, **a car drives up and queues at the closed barrier** with a label ("Visitor · Hana → C-302").
 - Scanning the pass, or **tapping the car → Check pass**, lifts the barrier and that car drives to its building. A denied pass makes the car turn around and leave. **Open gate manually** lets the front car in.
 - Residents who scan in walk from the gate to their building. Gym check-ins walk into the clubhouse.
@@ -48,6 +50,7 @@
 > Choosing a scanner location (Main gate, Clubhouse, Parking P1) also moves the 3D camera there.
 
 ### Real barriers (optional, needs the ESP32 node)
+
 With `firmware/compound-node/` flashed and online, a granted scan also lifts the matching servo: the main gate for gate scans (and for **Open gate manually** and an approved courier), P1 for lot scans. The scanner result shows `barrier: queued`, or `offline` if the node isn't polling (the scan still works either way). Clubhouse scans and denied scans move nothing.
 
 - **Spots:** put a model car on a P1 spot: its LED turns red on the board straight away, and within a few seconds the app and the 3D map show it taken. Lift it off: green and free.
@@ -57,11 +60,13 @@ With `firmware/compound-node/` flashed and online, a granted scan also lifts the
 Setup and wiring are in the sketch's README.
 
 ## Be upfront about
+
 - **Environment data and the open lot P3 are simulated** by the server. P1's spots come from the access node's IR sensors when it's online.
 - This server is a **demo backend**. The real one adds PostgreSQL, Azure IoT Hub and JWT roles (see `docs/system-design.md`).
 - **Plate recognition isn't in this demo.** QR is the main entry path, and plates are planned as a proof of concept.
 
 ## If something goes wrong
+
 | Problem | Fix |
 |---|---|
 | Phone can't open the page | Check the firewall prompt (step 3), check both devices are on the same WiFi, or switch to the hotspot |
