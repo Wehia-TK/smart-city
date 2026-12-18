@@ -33,10 +33,17 @@ jobs:
         run: |
           arduino-cli core update-index --additional-urls "$ESP32_INDEX"
           arduino-cli core install "$ESP32_CORE" --additional-urls "$ESP32_INDEX"
-          arduino-cli lib install "ESP32Servo@3.2.1" "ArduinoJson@7.4.3"
-      - name: Compile with the example config
+          arduino-cli lib install "ESP32Servo@3.2.1" "ArduinoJson@7.4.3" "PubSubClient@2.8"
+      - name: Compile with the example config (HTTP polling)
         working-directory: firmware/compound-node
         run: |
           cp config.example.h config.h
-          arduino-cli compile --fqbn "$FQBN" --warnings default --output-dir "$RUNNER_TEMP/build" .
-          ls -l "$RUNNER_TEMP/build"
+          arduino-cli compile --fqbn "$FQBN" --warnings default --output-dir "$RUNNER_TEMP/build-http" .
+          ls -l "$RUNNER_TEMP/build-http"
+      - name: Compile with IoT Hub
+        working-directory: firmware/compound-node
+        run: |
+          sed 's/^#define USE_IOT_HUB 0/#define USE_IOT_HUB 1/' config.example.h > config.h
+          grep -q '^#define USE_IOT_HUB 1' config.h
+          arduino-cli compile --fqbn "$FQBN" --warnings default --output-dir "$RUNNER_TEMP/build-iot" .
+          ls -l "$RUNNER_TEMP/build-iot"

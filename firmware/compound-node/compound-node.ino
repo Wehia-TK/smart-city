@@ -9,6 +9,10 @@
 // Networking runs in its own task on core 0 and hands commands to loop() through a queue, so a
 // slow or dead server can never stop loop() from lowering a barrier on time.
 //
+// With USE_IOT_HUB 1 in config.h the node talks to Azure IoT Hub over MQTT instead (iothub.h):
+// commands arrive as "barrier" direct methods and are answered once they have run, and reports go
+// out on change plus a 60 s heartbeat. HTTP polling stays the default and the fallback.
+//
 // Adding a module later (lights, sensors): give it a header like barrier.h with handles(),
 // update() and a command method, then add it to runCommand() and loop().
 
@@ -26,6 +30,9 @@
 #endif
 #ifndef LED_SELF_TEST      // red-then-green on every spot LED at boot, to check the wiring
 #define LED_SELF_TEST 1
+#endif
+#ifndef USE_IOT_HUB        // older config.h files predate IoT Hub: they mean HTTP polling
+#define USE_IOT_HUB 0
 #endif
 
 Barrier gateBarrier, lotP1;
@@ -57,6 +64,31 @@ struct AckItem {
 };
 QueueHandle_t commandQueue;
 QueueHandle_t ackQueue;
+
+#if USE_IOT_HUB
+#include "iothub.h"
+IotHubLink iotHub;
+
+// A direct method from the API (network task): queue it for loop(), which answers through ackQueue
+// once the barrier has moved. The request id doubles as the command id.
+void onDirectMethod(const char* rid, const char* method, const uint8_t* payload, size_t len) {
+  if (strcmp(method, "barrier") != 0) {
+    iotHub.sendMethodResult(rid, false, 404);
+    return;
+  }
+  JsonDocument doc;
+  if (deserializeJson(doc, payload, len)) {
+    iotHub.sendMethodResult(rid, false, 400);
+    return;
+  }
+  Command c = {};
+  strlcpy(c.id, rid, sizeof(c.id));
+  strlcpy(c.target, doc["target"] | "", sizeof(c.target));
+  strlcpy(c.action, doc["action"] | "", sizeof(c.action));
+  c.holdMs = (uint32_t)(doc["hold_s"] | 5) * 1000UL;
+  if (xQueueSend(commandQueue, &c, 0) != pdTRUE) iotHub.sendMethodResult(rid, false, 503);
+}
+#endif
 
 unsigned long lastPollAt = 0;
 unsigned long lastWifiTry = 0;
@@ -146,11 +178,21 @@ void networkTask(void*) {
   for (;;) {
     if (WiFi.status() == WL_CONNECTED) {
       AckItem item;
+#if USE_IOT_HUB
+      while (xQueueReceive(ackQueue, &item, 0) == pdTRUE) iotHub.sendMethodResult(item.id, item.ok);
+      char spotsNow[sizeof(spotReport)], faultsNow[sizeof(faultReport)];
+      portENTER_CRITICAL(&reportMux);
+      memcpy(spotsNow, spotReport, sizeof(spotsNow));
+      memcpy(faultsNow, faultReport, sizeof(faultsNow));
+      portEXIT_CRITICAL(&reportMux);
+      iotHub.loop(spotsNow, faultsNow);
+#else
       while (xQueueReceive(ackQueue, &item, 0) == pdTRUE) sendAck(item);   // acks first
       if (millis() - lastPollAt >= POLL_INTERVAL_MS) {
         lastPollAt = millis();
         pollOnce();
       }
+#endif
     }
     vTaskDelay(pdMS_TO_TICKS(20));
   }
@@ -199,6 +241,9 @@ void setup() {
 
   commandQueue = xQueueCreate(8, sizeof(Command));
   ackQueue = xQueueCreate(8, sizeof(AckItem));
+#if USE_IOT_HUB
+  iotHub.begin(IOT_HUB_HOST, IOT_DEVICE_ID, IOT_DEVICE_KEY, onDirectMethod);
+#endif
   xTaskCreatePinnedToCore(networkTask, "network", 8192, nullptr, 1, nullptr, 0);
 }
 
