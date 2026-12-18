@@ -20,6 +20,7 @@ Configuration (environment variables):
 
 Run:  python app.py            (listens on 0.0.0.0:5000)
 """
+
 import hashlib
 import hmac
 import math
@@ -35,23 +36,41 @@ from functools import wraps
 from flask import Flask, abort, g, jsonify, request, send_from_directory
 from itsdangerous import BadSignature, URLSafeSerializer
 
-from seed import (ALERT_KINDS, FACILITIES, LOTS, MAINTENANCE_CATEGORIES, MAX_UPCOMING_BOOKINGS, MEMBER_COURT_DISCOUNT,
-                  OPEN_LOTS, PARKING_EARLY_MIN, PLANS, POWER_W, SCHEMA, TARIFF, TECHNICIANS, TRAFFIC_BASELINE,
-                  home_defaults, seed_data)
 import config
 import devices
 import store
+from seed import (
+    ALERT_KINDS,
+    FACILITIES,
+    LOTS,
+    MAINTENANCE_CATEGORIES,
+    MAX_UPCOMING_BOOKINGS,
+    MEMBER_COURT_DISCOUNT,
+    OPEN_LOTS,
+    PARKING_EARLY_MIN,
+    PLANS,
+    POWER_W,
+    SCHEMA,
+    TARIFF,
+    TECHNICIANS,
+    TRAFFIC_BASELINE,
+    home_defaults,
+    seed_data,
+)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-DATA_FILE = os.environ.get("SC_DATA") or ("/tmp/sc-data.json" if os.environ.get("VERCEL")
-                                          else os.path.join(HERE, "data.json"))
-RELOAD_EVERY = 4            # seconds; instances sharing a store re-read it this often for reads
+DATA_FILE = os.environ.get("SC_DATA") or (
+    "/tmp/sc-data.json"  # noqa: S108 - Vercel only allows /tmp
+    if os.environ.get("VERCEL")
+    else os.path.join(HERE, "data.json")
+)
+RELOAD_EVERY = 4  # seconds; instances sharing a store re-read it this often for reads
 WEB_DIR = os.path.normpath(os.path.join(HERE, "..", "..", "app", "build", "web"))
 
-CONFIG = config.load(os.environ)   # refuses to start in staging/production with the demo secret
+CONFIG = config.load(os.environ)  # refuses to start in staging/production with the demo secret
 SECRET = CONFIG.secret
 QR_KEY = hashlib.sha256((SECRET + ":qr").encode()).digest()
-MEMBER_QR_TTL = 45          # seconds; the app refreshes the personal QR every 30 s
+MEMBER_QR_TTL = 45  # seconds; the app refreshes the personal QR every 30 s
 RIDE_HOURS_DEFAULT = 1
 VISITOR_HOURS_DEFAULT = 24
 
@@ -83,7 +102,7 @@ def save(data):
     STORE.save(data)
 
 
-STORE_ERROR = None   # last storage failure, shown by /api/health; None when the store is fine
+STORE_ERROR = None  # last storage failure, shown by /api/health; None when the store is fine
 
 
 def store_failed(exc):
@@ -109,9 +128,10 @@ def safe_load(fallback, for_update=False):
 
 DB = safe_load(None) or seed_data()
 _loaded_at = time.time()
-transport = devices.make_transport(   # ESP32 command channel, outside the DB document
+transport = devices.make_transport(  # ESP32 command channel, outside the DB document
     redis_call=STORE.call if isinstance(STORE, store.RedisStore) else None,
-    pg_connect=STORE.connection if isinstance(STORE, store.PostgresStore) else None)
+    pg_connect=STORE.connection if isinstance(STORE, store.PostgresStore) else None,
+)
 
 
 @app.before_request
@@ -121,7 +141,7 @@ def refresh_shared_state():
     reads reload at most every RELOAD_EVERY seconds."""
     global DB, _loaded_at
     if not STORE.shared or request.method == "OPTIONS" or request.path.startswith("/api/device/"):
-        return   # device polls use their own tables/keys; reloading the whole document per poll is slow
+        return  # device polls use their own tables/keys; reloading the whole document per poll is slow
     write = request.method != "GET"
     if write or time.time() - _loaded_at > RELOAD_EVERY:
         # Load outside `lock`: waiting for the row lock while holding the in-process lock could
@@ -148,7 +168,7 @@ def now():
 def commit():
     try:
         save(DB)
-    except Exception as exc:   # keep the change in memory; /api/health shows the store problem
+    except Exception as exc:  # keep the change in memory; /api/health shows the store problem
         store_failed(exc)
 
 
@@ -173,14 +193,21 @@ def public_pass(p):
 
 
 def active_visitor_count(unit):
-    return sum(1 for p in DB["passes"]
-               if p["unit"] == unit and p["type"] == "visitor" and pass_status(p) == "active")
+    return sum(1 for p in DB["passes"] if p["unit"] == unit and p["type"] == "visitor" and pass_status(p) == "active")
 
 
 def log_gate(decision, reason, subject="", unit="", kind="qr", **refs):
     """refs: pass_id / delivery_id / user_id, so the live 3D map can animate the right car or person."""
-    ev = {"id": uuid.uuid4().hex[:8], "ts": time.time(), "kind": kind, "decision": decision,
-          "reason": reason, "subject": subject, "unit": unit, **refs}
+    ev = {
+        "id": uuid.uuid4().hex[:8],
+        "ts": time.time(),
+        "kind": kind,
+        "decision": decision,
+        "reason": reason,
+        "subject": subject,
+        "unit": unit,
+        **refs,
+    }
     DB["gate_events"].insert(0, ev)
     del DB["gate_events"][200:]
     return ev
@@ -189,6 +216,7 @@ def log_gate(decision, reason, subject="", unit="", kind="qr", **refs):
 # --------------------------------------------------------------------------- QR tokens
 # Format: SC1.<type>.<id>.<exp>.<sig>   type: m = household member, p = pass
 # Short on purpose so the QR stays low-density and scans easily from a phone screen.
+
 
 def qr_sign(kind, ident, exp):
     body = f"SC1.{kind}.{ident}.{exp}"
@@ -209,6 +237,7 @@ def qr_verify(token):
 
 # --------------------------------------------------------------------------- auth
 
+
 def require(*roles):
     def deco(fn):
         @wraps(fn)
@@ -226,7 +255,9 @@ def require(*roles):
                 return jsonify(error="Not allowed for your role"), 403
             g.user = user
             return fn(*a, **kw)
+
         return wrapper
+
     return deco
 
 
@@ -272,8 +303,18 @@ def login():
 def demo_accounts():
     """Quick-switch accounts for the demo login screen."""
     picks = [u for u in DB["users"] if u.get("demo")]
-    return jsonify([{"email": u["email"], "name": u["name"], "role": u["role"],
-                     "unit": u.get("unit"), "password": u["password"]} for u in picks])
+    return jsonify(
+        [
+            {
+                "email": u["email"],
+                "name": u["name"],
+                "role": u["role"],
+                "unit": u.get("unit"),
+                "password": u["password"],
+            }
+            for u in picks
+        ]
+    )
 
 
 @app.post("/api/demo/reset")
@@ -296,10 +337,16 @@ def health():
     except Exception as exc:
         store_failed(exc)
         database = "error"
-    return jsonify(ok=True, version=CONFIG.version, environment=CONFIG.environment,
-                   storage=STORE.kind, database=database, store_error=STORE_ERROR,
-                   device_transport=type(transport).__name__.replace("Transport", "").lower(),
-                   devices_configured=len(devices.configured_devices()))
+    return jsonify(
+        ok=True,
+        version=CONFIG.version,
+        environment=CONFIG.environment,
+        storage=STORE.kind,
+        database=database,
+        store_error=STORE_ERROR,
+        device_transport=type(transport).__name__.replace("Transport", "").lower(),
+        devices_configured=len(devices.configured_devices()),
+    )
 
 
 @app.get("/api/me")
@@ -310,15 +357,20 @@ def me():
 
 # --------------------------------------------------------------------------- household
 
+
 @app.get("/api/unit")
 @require(*RESIDENT_ROLES)
 def unit_info():
     code = g.user["unit"]
     unit = DB["units"][code]
     members = [public_user(u) for u in DB["users"] if u.get("unit") == code and u.get("active", True)]
-    return jsonify(code=code, **unit, members=members,
-                   invite_limit=DB["settings"]["invite_limit"],
-                   active_invites=active_visitor_count(code))
+    return jsonify(
+        code=code,
+        **unit,
+        members=members,
+        invite_limit=DB["settings"]["invite_limit"],
+        active_invites=active_visitor_count(code),
+    )
 
 
 @app.post("/api/unit/members")
@@ -329,9 +381,17 @@ def add_member():
     relation = body.get("relation") or "family"
     if not name:
         return jsonify(error="Name is required"), 400
-    member = {"id": uuid.uuid4().hex[:8], "name": name, "role": "member", "relation": relation,
-              "unit": g.user["unit"], "phone": body.get("phone", ""), "active": True,
-              "email": body.get("email", ""), "password": body.get("password", "")}
+    member = {
+        "id": uuid.uuid4().hex[:8],
+        "name": name,
+        "role": "member",
+        "relation": relation,
+        "unit": g.user["unit"],
+        "phone": body.get("phone", ""),
+        "active": True,
+        "email": body.get("email", ""),
+        "password": body.get("password", ""),
+    }
     with lock:
         DB["users"].append(member)
         commit()
@@ -345,7 +405,7 @@ def remove_member(uid):
         m = user_by_id(uid)
         if not m or m.get("unit") != g.user["unit"] or m["role"] != "member":
             return jsonify(error="Member not found"), 404
-        m["active"] = False   # keep for the gate log; their QR stops working immediately
+        m["active"] = False  # keep for the gate log; their QR stops working immediately
         commit()
     return jsonify(ok=True)
 
@@ -363,6 +423,7 @@ def member_qr(uid):
 
 
 # --------------------------------------------------------------------------- passes
+
 
 @app.get("/api/passes")
 @require(*RESIDENT_ROLES)
@@ -391,16 +452,30 @@ def create_pass():
     with lock:
         limit = DB["settings"]["invite_limit"]
         if kind == "visitor" and active_visitor_count(unit) >= limit:
-            return jsonify(error=f"Invite limit reached: {limit} active visitor passes per unit. "
-                                 "Revoke one or wait for it to expire."), 409
+            return jsonify(
+                error=f"Invite limit reached: {limit} active visitor passes per unit. "
+                "Revoke one or wait for it to expire."
+            ), 409
         hours = float(body.get("hours") or (VISITOR_HOURS_DEFAULT if kind == "visitor" else RIDE_HOURS_DEFAULT))
         hours = max(0.25, min(hours, 72 if kind == "visitor" else 3))
         start = now()
-        p = {"id": uuid.uuid4().hex[:8], "type": kind, "unit": unit, "created_by": g.user["id"],
-             "created_by_name": g.user["name"], "name": name or f"{body.get('company')} driver",
-             "plate": (body.get("plate") or "").strip(), "company": body.get("company", ""),
-             "phone": body.get("phone", ""), "valid_from": start, "valid_to": int(start + hours * 3600),
-             "single_use": kind == "ride", "status": "active", "entries": 0, "created_at": start}
+        p = {
+            "id": uuid.uuid4().hex[:8],
+            "type": kind,
+            "unit": unit,
+            "created_by": g.user["id"],
+            "created_by_name": g.user["name"],
+            "name": name or f"{body.get('company')} driver",
+            "plate": (body.get("plate") or "").strip(),
+            "company": body.get("company", ""),
+            "phone": body.get("phone", ""),
+            "valid_from": start,
+            "valid_to": int(start + hours * 3600),
+            "single_use": kind == "ride",
+            "status": "active",
+            "entries": 0,
+            "created_at": start,
+        }
         DB["passes"].append(p)
         commit()
     return jsonify(public_pass(p)), 201
@@ -436,6 +511,7 @@ def pass_qr(pid):
 
 # --------------------------------------------------------------------------- gate
 
+
 @app.post("/api/gate/scan")
 @require("security", "admin")
 def gate_scan():
@@ -443,7 +519,7 @@ def gate_scan():
     token = body.get("token", "")
     location = body.get("location") or "gate"
     if location not in ("gate", "clubhouse", *LOTS):
-        return jsonify(error="Unknown scanner location"), 400   # never fall through to the main gate
+        return jsonify(error="Unknown scanner location"), 400  # never fall through to the main gate
     with lock:
         if location == "clubhouse":
             result, barrier_at = _clubhouse_checkin(token), None
@@ -453,7 +529,7 @@ def gate_scan():
             result, barrier_at = _decide(token), "gate"
         commit()
     if barrier_at and result["decision"] == "granted":
-        result = {**result, "barrier": queue_barrier_open(barrier_at)}   # copy: the gate log stays as it was
+        result = {**result, "barrier": queue_barrier_open(barrier_at)}  # copy: the gate log stays as it was
     return jsonify(result)
 
 
@@ -478,6 +554,7 @@ def queue_barrier_open(location):
 
 def require_device(fn):
     """ESP32 nodes authenticate with the X-Device-Key header (see devices.device_key)."""
+
     @wraps(fn)
     def wrapper(*a, **kw):
         expected = devices.device_key(kw["device"])
@@ -485,6 +562,7 @@ def require_device(fn):
         if not expected or not hmac.compare_digest(expected.encode(), given.encode()):
             return jsonify(error="Bad device key"), 401
         return fn(*a, **kw)
+
     return wrapper
 
 
@@ -530,6 +608,7 @@ def _lot_gate(token, lot):
     """Parking lot barrier: opens only for a QR with a reservation inside this lot. Accepts the
     reservation's own QR (shareable with a guest), or a resident's / visitor's pass whose unit
     has a reservation here right now."""
+
     def deny(reason, subject="", unit=""):
         return log_gate("denied", reason, subject, unit, kind="parking", zone=lot)
 
@@ -567,7 +646,9 @@ def _lot_gate(token, lot):
             return deny(f"Reservation {reservation_status(candidates[0])}", subject, unit)
         if data["kind"] == "p":
             return deny("No parking spot reserved for this visitor", subject, unit)
-        return deny(f"No reservation in the lots for {unit} (their own space: {home_spot(unit)['label']})", subject, unit)
+        return deny(
+            f"No reservation in the lots for {unit} (their own space: {home_spot(unit)['label']})", subject, unit
+        )
     here = [r for r in live if r["lot"] == lot]
     if not here:
         r = live[0]
@@ -579,8 +660,16 @@ def _lot_gate(token, lot):
     r["status"] = "parked"
     set_spot(r["spot"], True)
     until = datetime.fromtimestamp(r["end"]).strftime("%H:%M")
-    return log_gate("granted", f"Spot {r['spot']} · until {until}", subject, unit, kind="parking",
-                    zone=lot, spot=r["spot"], reservation_id=r["id"])
+    return log_gate(
+        "granted",
+        f"Spot {r['spot']} · until {until}",
+        subject,
+        unit,
+        kind="parking",
+        zone=lot,
+        spot=r["spot"],
+        reservation_id=r["id"],
+    )
 
 
 def _decide(token):
@@ -613,9 +702,12 @@ def _decide(token):
         if p["single_use"]:
             p["status"] = "used"
         what = f"{p['company']} ride" if p["type"] == "ride" else "Visitor"
-        notify(p["unit"], "arrival",
-               f"Your {p['company']} driver is at the gate" if p["type"] == "ride" else f"{p['name']} just arrived",
-               "Entered through the main gate" + (f" · {p['plate']}" if p["plate"] else ""))
+        notify(
+            p["unit"],
+            "arrival",
+            f"Your {p['company']} driver is at the gate" if p["type"] == "ride" else f"{p['name']} just arrived",
+            "Entered through the main gate" + (f" · {p['plate']}" if p["plate"] else ""),
+        )
         return log_gate("granted", f"{what} for {p['unit']}", subject, p["unit"], pass_id=p["id"])
 
     if data["kind"] == "r":
@@ -639,13 +731,30 @@ def gate_queue(viewer):
     for p in DB["passes"]:
         if pass_status(p) != "active" or p["valid_from"] > t or p["entries"] > 0:
             continue
-        items.append({"id": f"p:{p['id']}", "kind": p["type"], "unit": p["unit"], "company": p["company"],
-                      "plate": p["plate"] if staff or p["unit"] == own else "",
-                      "name": p["name"] if staff or p["unit"] == own else "", "since": p["created_at"]})
+        items.append(
+            {
+                "id": f"p:{p['id']}",
+                "kind": p["type"],
+                "unit": p["unit"],
+                "company": p["company"],
+                "plate": p["plate"] if staff or p["unit"] == own else "",
+                "name": p["name"] if staff or p["unit"] == own else "",
+                "since": p["created_at"],
+            }
+        )
     for d in DB["deliveries"]:
         if d["status"] == "pending":
-            items.append({"id": f"d:{d['id']}", "kind": "delivery", "unit": d["unit"], "company": d["company"],
-                          "plate": "", "name": d["courier"] if staff or d["unit"] == own else "", "since": d["created_at"]})
+            items.append(
+                {
+                    "id": f"d:{d['id']}",
+                    "kind": "delivery",
+                    "unit": d["unit"],
+                    "company": d["company"],
+                    "plate": "",
+                    "name": d["courier"] if staff or d["unit"] == own else "",
+                    "since": d["created_at"],
+                }
+            )
     return sorted(items, key=lambda i: i["since"])[:6]
 
 
@@ -661,9 +770,25 @@ def gate_live():
         for e in DB["gate_events"]:
             if e["ts"] <= since:
                 break
-            events.append({k: e.get(k) for k in ("id", "ts", "kind", "decision", "unit", "pass_id", "delivery_id", "user_id",
-                                                 "zone", "spot", "reservation_id")}
-                          | ({"subject": e["subject"]} if staff else {}))
+            events.append(
+                {
+                    k: e.get(k)
+                    for k in (
+                        "id",
+                        "ts",
+                        "kind",
+                        "decision",
+                        "unit",
+                        "pass_id",
+                        "delivery_id",
+                        "user_id",
+                        "zone",
+                        "spot",
+                        "reservation_id",
+                    )
+                }
+                | ({"subject": e["subject"]} if staff else {})
+            )
     return jsonify(now=time.time(), queue=gate_queue(g.user), events=list(reversed(events)))
 
 
@@ -689,6 +814,7 @@ def gate_manual():
 
 # --------------------------------------------------------------------------- deliveries
 
+
 @app.post("/api/deliveries")
 @require("security", "admin")
 def delivery_arrived():
@@ -696,9 +822,17 @@ def delivery_arrived():
     unit = (body.get("unit") or "").strip().upper()
     if unit not in DB["units"]:
         return jsonify(error=f"Unit {unit} does not exist"), 400
-    d = {"id": uuid.uuid4().hex[:8], "unit": unit, "company": body.get("company") or "Delivery",
-         "courier": body.get("courier") or "", "note": body.get("note") or "",
-         "status": "pending", "created_at": now(), "decided_at": None, "decided_by": None}
+    d = {
+        "id": uuid.uuid4().hex[:8],
+        "unit": unit,
+        "company": body.get("company") or "Delivery",
+        "courier": body.get("courier") or "",
+        "note": body.get("note") or "",
+        "status": "pending",
+        "created_at": now(),
+        "decided_at": None,
+        "decided_by": None,
+    }
     with lock:
         DB["deliveries"].insert(0, d)
         commit()
@@ -729,14 +863,20 @@ def delivery_respond(did):
         d["decided_at"] = now()
         d["decided_by"] = g.user["name"]
         subject = f"{d['company']} courier" + (f" {d['courier']}" if d["courier"] else "")
-        log_gate("granted" if approve else "denied",
-                 f"Delivery {'approved' if approve else 'rejected'} by {g.user['name']}",
-                 subject, d["unit"], kind="delivery", delivery_id=d["id"])
+        log_gate(
+            "granted" if approve else "denied",
+            f"Delivery {'approved' if approve else 'rejected'} by {g.user['name']}",
+            subject,
+            d["unit"],
+            kind="delivery",
+            delivery_id=d["id"],
+        )
         commit()
     return jsonify({**d, "barrier": queue_barrier_open("gate")} if approve else d)
 
 
 # --------------------------------------------------------------------------- unit control
+
 
 @app.get("/api/home")
 @require(*RESIDENT_ROLES)
@@ -767,7 +907,7 @@ def home_set():
 # --------------------------------------------------------------------------- live mock telemetry
 
 NODE_CACHE_S = 2
-NODE_CACHE = {}   # device -> (fetched_at, state): bounds Redis reads however many viewers poll
+NODE_CACHE = {}  # device -> (fetched_at, state): bounds Redis reads however many viewers poll
 
 
 def cached_node_state(device):
@@ -776,7 +916,7 @@ def cached_node_state(device):
         return hit[1]
     try:
         state = devices.node_state(transport, device)
-    except Exception as exc:          # Redis trouble: treat the node as offline, never fail the request
+    except Exception as exc:  # Redis trouble: treat the node as offline, never fail the request
         store_failed(exc)
         state = {"spots": {}, "faults": []}
     NODE_CACHE[device] = (time.time(), state)
@@ -820,16 +960,36 @@ def parking():
     spots = []
     for s in DB["parking"]:
         occupied, sensor = effective_spot(s, held, live)
-        spots.append({**s, "occupied": occupied, "sensor": sensor, "reserved": s["id"] in held,
-                      "mine": s["id"] in held and held[s["id"]]["unit"] == own})
+        spots.append(
+            {
+                **s,
+                "occupied": occupied,
+                "sensor": sensor,
+                "reserved": s["id"] in held,
+                "mine": s["id"] in held and held[s["id"]]["unit"] == own,
+            }
+        )
     free = sum(1 for s in spots if not s["occupied"] and not s["reserved"])
-    lots = [{"id": k, "name": v, "gated": k in LOTS,
-             "free": sum(1 for s in spots if s["zone"] == k and not s["occupied"] and not s["reserved"]),
-             "total": sum(1 for s in spots if s["zone"] == k),
-             "reserved": sum(1 for s in spots if s["zone"] == k and s["reserved"]),
-             "barrier_fault": f"barrier-{k}" in faults} for k, v in {**LOTS, **OPEN_LOTS}.items()]
-    return jsonify(spots=spots, free=free, total=len(spots), lots=lots, home=home_spot(own) if own else None,
-                   gate_barrier_fault="barrier-gate" in faults)
+    lots = [
+        {
+            "id": k,
+            "name": v,
+            "gated": k in LOTS,
+            "free": sum(1 for s in spots if s["zone"] == k and not s["occupied"] and not s["reserved"]),
+            "total": sum(1 for s in spots if s["zone"] == k),
+            "reserved": sum(1 for s in spots if s["zone"] == k and s["reserved"]),
+            "barrier_fault": f"barrier-{k}" in faults,
+        }
+        for k, v in {**LOTS, **OPEN_LOTS}.items()
+    ]
+    return jsonify(
+        spots=spots,
+        free=free,
+        total=len(spots),
+        lots=lots,
+        home=home_spot(own) if own else None,
+        gate_barrier_fault="barrier-gate" in faults,
+    )
 
 
 def home_spot(unit):
@@ -841,6 +1001,7 @@ def home_spot(unit):
 
 
 # --------------------------------------------------------------------------- parking reservations
+
 
 def reservation_status(r):
     if r["status"] in ("cancelled", "ended"):
@@ -896,7 +1057,7 @@ def reserve_spot():
     unit = g.user["unit"]
     start = now() + int(start_in * 3600)
     end = start + hours * 3600
-    sensed, _ = node_reports()          # read before taking the lock: it may call Redis
+    sensed, _ = node_reports()  # read before taking the lock: it may call Redis
     with lock:
         live = [r for r in DB["reservations"] if r["unit"] == unit and reservation_status(r) in LIVE]
         visitor = None
@@ -910,21 +1071,44 @@ def reserve_spot():
                 return jsonify(error=f"{visitor['name']}'s pass ends before that time"), 400
             end = min(end, visitor["valid_to"])
         elif any(not r.get("pass_id") for r in live):
-            return jsonify(error="Your household already has a reserved spot (your own space is in the garage). "
-                                 "Reserve extra spots for your visitors instead."), 409
-        busy = {r["spot"] for r in DB["reservations"] if reservation_status(r) in LIVE
-                and r["start"] < end and start < r["end"]}
+            return jsonify(
+                error="Your household already has a reserved spot (your own space is in the garage). "
+                "Reserve extra spots for your visitors instead."
+            ), 409
+        busy = {
+            r["spot"]
+            for r in DB["reservations"]
+            if reservation_status(r) in LIVE and r["start"] < end and start < r["end"]
+        }
         # Starting now: the spot must also be physically empty (live sensor when the node is online).
         # Later: it's held empty from now on.
         held = {r["spot"]: r for r in DB["reservations"] if reservation_status(r) in LIVE}
-        spot = next((s["id"] for s in DB["parking"] if s["zone"] == lot and s["id"] not in busy
-                     and (start_in > 0 or not effective_spot(s, held, sensed)[0])), None)
+        spot = next(
+            (
+                s["id"]
+                for s in DB["parking"]
+                if s["zone"] == lot and s["id"] not in busy and (start_in > 0 or not effective_spot(s, held, sensed)[0])
+            ),
+            None,
+        )
         if not spot:
             return jsonify(error=f"{lot} is full for that time."), 409
-        r = {"id": uuid.uuid4().hex[:8], "unit": unit, "lot": lot, "spot": spot, "user_id": g.user["id"],
-             "user_name": g.user["name"], "pass_id": visitor["id"] if visitor else None,
-             "guest_name": visitor["name"] if visitor else "", "plate": visitor["plate"] if visitor else "",
-             "start": start, "end": end, "status": "reserved", "entries": 0, "created_at": now()}
+        r = {
+            "id": uuid.uuid4().hex[:8],
+            "unit": unit,
+            "lot": lot,
+            "spot": spot,
+            "user_id": g.user["id"],
+            "user_name": g.user["name"],
+            "pass_id": visitor["id"] if visitor else None,
+            "guest_name": visitor["name"] if visitor else "",
+            "plate": visitor["plate"] if visitor else "",
+            "start": start,
+            "end": end,
+            "status": "reserved",
+            "entries": 0,
+            "created_at": now(),
+        }
         DB["reservations"].append(r)
         set_spot(spot, False)
         commit()
@@ -960,14 +1144,25 @@ def reservation_qr(rid):
 # --------------------------------------------------------------------------- billing
 # Everything a resident pays for is posted to their unit's account and settled monthly.
 
+
 def charge(unit, kind, description, amount, ref=None):
-    DB["charges"].append({"id": uuid.uuid4().hex[:8], "unit": unit, "kind": kind, "description": description,
-                          "amount": amount, "ts": now(), "ref": ref})
+    DB["charges"].append(
+        {
+            "id": uuid.uuid4().hex[:8],
+            "unit": unit,
+            "kind": kind,
+            "description": description,
+            "amount": amount,
+            "ts": now(),
+            "ref": ref,
+        }
+    )
 
 
 def unit_balance(unit):
-    return (sum(c["amount"] for c in DB["charges"] if c["unit"] == unit)
-            - sum(p["amount"] for p in DB["payments"] if p["unit"] == unit))
+    return sum(c["amount"] for c in DB["charges"] if c["unit"] == unit) - sum(
+        p["amount"] for p in DB["payments"] if p["unit"] == unit
+    )
 
 
 def month_start_ts():
@@ -987,12 +1182,20 @@ def billing():
             by_kind[c["kind"]] = by_kind.get(c["kind"], 0) + c["amount"]
     t = date.today()
     due = date(t.year + (t.month == 12), t.month % 12 + 1, 10)
-    items = [{**c, "type": "charge"} for c in mine] + \
-            [{**p, "type": "payment", "kind": "payment", "description": f"Payment · {p['method']}"}
-             for p in DB["payments"] if p["unit"] == unit]
+    items = [{**c, "type": "charge"} for c in mine] + [
+        {**p, "type": "payment", "kind": "payment", "description": f"Payment · {p['method']}"}
+        for p in DB["payments"]
+        if p["unit"] == unit
+    ]
     items.sort(key=lambda i: -i["ts"])
-    return jsonify(unit=unit, balance=unit_balance(unit), month_total=sum(by_kind.values()), by_kind=by_kind,
-                   due_date=due.isoformat(), items=items[:60])
+    return jsonify(
+        unit=unit,
+        balance=unit_balance(unit),
+        month_total=sum(by_kind.values()),
+        by_kind=by_kind,
+        due_date=due.isoformat(),
+        items=items[:60],
+    )
 
 
 @app.post("/api/billing/pay")
@@ -1004,8 +1207,14 @@ def pay_balance():
         amount = unit_balance(unit)
         if amount <= 0:
             return jsonify(error="Nothing to pay"), 409
-        p = {"id": uuid.uuid4().hex[:8], "unit": unit, "amount": amount, "ts": now(), "by": g.user["name"],
-             "method": "Card (demo)"}
+        p = {
+            "id": uuid.uuid4().hex[:8],
+            "unit": unit,
+            "amount": amount,
+            "ts": now(),
+            "by": g.user["name"],
+            "method": "Card (demo)",
+        }
         DB["payments"].append(p)
         commit()
     return jsonify(p), 201
@@ -1019,17 +1228,26 @@ def admin_billing():
     rows = []
     for u in units:
         owner = next((x["name"] for x in DB["users"] if x.get("unit") == u and x["role"] == "owner"), "")
-        rows.append({"unit": u, "owner": owner, "balance": unit_balance(u),
-                     "month": sum(c["amount"] for c in DB["charges"] if c["unit"] == u and c["ts"] >= ms)})
+        rows.append(
+            {
+                "unit": u,
+                "owner": owner,
+                "balance": unit_balance(u),
+                "month": sum(c["amount"] for c in DB["charges"] if c["unit"] == u and c["ts"] >= ms),
+            }
+        )
     by_kind = {}
     for c in DB["charges"]:
         if c["ts"] >= ms:
             by_kind[c["kind"]] = by_kind.get(c["kind"], 0) + c["amount"]
-    return jsonify(outstanding=sum(r["balance"] for r in rows if r["balance"] > 0),
-                   billed_month=sum(by_kind.values()),
-                   collected_month=sum(p["amount"] for p in DB["payments"] if p["ts"] >= ms),
-                   by_kind=by_kind, units=sorted(rows, key=lambda r: -r["balance"]),
-                   recent=sorted(DB["charges"], key=lambda c: -c["ts"])[:15])
+    return jsonify(
+        outstanding=sum(r["balance"] for r in rows if r["balance"] > 0),
+        billed_month=sum(by_kind.values()),
+        collected_month=sum(p["amount"] for p in DB["payments"] if p["ts"] >= ms),
+        by_kind=by_kind,
+        units=sorted(rows, key=lambda r: -r["balance"]),
+        recent=sorted(DB["charges"], key=lambda c: -c["ts"])[:15],
+    )
 
 
 # --------------------------------------------------------------------------- maintenance requests
@@ -1043,8 +1261,11 @@ def technician(tid):
 
 def public_request(m):
     t = technician(m["technician"]) if m.get("technician") else None
-    return {**m, "category_label": MAINTENANCE_CATEGORIES.get(m["category"], m["category"]),
-            "technician_name": t["name"] if t else None}
+    return {
+        **m,
+        "category_label": MAINTENANCE_CATEGORIES.get(m["category"], m["category"]),
+        "technician_name": t["name"] if t else None,
+    }
 
 
 @app.get("/api/maintenance/meta")
@@ -1074,13 +1295,25 @@ def create_maintenance():
     if not title:
         return jsonify(error="Describe the problem in a few words"), 400
     t = now()
-    m = {"id": uuid.uuid4().hex[:8], "unit": g.user["unit"], "created_by": g.user["id"], "created_by_name": g.user["name"],
-         "category": category, "title": title[:80], "description": (body.get("description") or "").strip()[:500],
-         "where": "common" if body.get("where") == "common" else "unit",
-         "urgency": "urgent" if body.get("urgency") == "urgent" else "normal",
-         "preferred": body.get("preferred") or "Any time", "status": "open", "technician": None, "visit_at": None,
-         "fee": None, "rating": None, "created_at": t,
-         "history": [{"ts": t, "status": "open", "note": "Request received", "by": g.user["name"]}]}
+    m = {
+        "id": uuid.uuid4().hex[:8],
+        "unit": g.user["unit"],
+        "created_by": g.user["id"],
+        "created_by_name": g.user["name"],
+        "category": category,
+        "title": title[:80],
+        "description": (body.get("description") or "").strip()[:500],
+        "where": "common" if body.get("where") == "common" else "unit",
+        "urgency": "urgent" if body.get("urgency") == "urgent" else "normal",
+        "preferred": body.get("preferred") or "Any time",
+        "status": "open",
+        "technician": None,
+        "visit_at": None,
+        "fee": None,
+        "rating": None,
+        "created_at": t,
+        "history": [{"ts": t, "status": "open", "note": "Request received", "by": g.user["name"]}],
+    }
     with lock:
         DB["maintenance"].append(m)
         commit()
@@ -1178,6 +1411,7 @@ def env():
 
 # --------------------------------------------------------------------------- facilities & bookings
 
+
 def facility_by_id(fid):
     return next((f for f in FACILITIES if f["id"] == fid), None)
 
@@ -1221,8 +1455,12 @@ def court_price(fac, user):
 @require()
 def list_facilities():
     member = g.user["role"] in RESIDENT_ROLES and membership_for(g.user) is not None
-    return jsonify([{**f, "member_price": round(f["price"] * (1 - MEMBER_COURT_DISCOUNT)), "is_member": member}
-                    for f in FACILITIES])
+    return jsonify(
+        [
+            {**f, "member_price": round(f["price"] * (1 - MEMBER_COURT_DISCOUNT)), "is_member": member}
+            for f in FACILITIES
+        ]
+    )
 
 
 @app.get("/api/facilities/<fid>/slots")
@@ -1232,8 +1470,9 @@ def facility_slots(fid):
     if not fac:
         return jsonify(error="Unknown facility"), 404
     day = request.args.get("date") or date.today().isoformat()
-    taken = {b["hour"]: b for b in DB["bookings"]
-             if b["facility"] == fid and b["date"] == day and b["status"] == "booked"}
+    taken = {
+        b["hour"]: b for b in DB["bookings"] if b["facility"] == fid and b["date"] == day and b["status"] == "booked"
+    }
     slots = []
     for hour in range(fac["open"], fac["close"]):
         b = taken.get(hour)
@@ -1285,16 +1524,28 @@ def create_booking():
     if slot_start(day, hour) <= now():
         return jsonify(error="That time has already started"), 400
     with lock:
-        if any(b["facility"] == fac["id"] and b["date"] == day and b["hour"] == hour and b["status"] == "booked"
-               for b in DB["bookings"]):
+        if any(
+            b["facility"] == fac["id"] and b["date"] == day and b["hour"] == hour and b["status"] == "booked"
+            for b in DB["bookings"]
+        ):
             return jsonify(error="Sorry, someone just booked that slot"), 409
         mine = [b for b in DB["bookings"] if b["unit"] == g.user["unit"] and booking_upcoming(b)]
         if len(mine) >= MAX_UPCOMING_BOOKINGS:
-            return jsonify(error=f"Each unit can hold {MAX_UPCOMING_BOOKINGS} upcoming bookings. "
-                                 "Cancel one or play one first."), 409
-        b = {"id": uuid.uuid4().hex[:8], "facility": fac["id"], "unit": g.user["unit"], "user_id": g.user["id"],
-             "user_name": g.user["name"], "date": day, "hour": hour, "price": court_price(fac, g.user),
-             "status": "booked", "created_at": now()}
+            return jsonify(
+                error=f"Each unit can hold {MAX_UPCOMING_BOOKINGS} upcoming bookings. Cancel one or play one first."
+            ), 409
+        b = {
+            "id": uuid.uuid4().hex[:8],
+            "facility": fac["id"],
+            "unit": g.user["unit"],
+            "user_id": g.user["id"],
+            "user_name": g.user["name"],
+            "date": day,
+            "hour": hour,
+            "price": court_price(fac, g.user),
+            "status": "booked",
+            "created_at": now(),
+        }
         DB["bookings"].append(b)
         charge(b["unit"], "court", f"{fac['name']} · {d.strftime('%a %d %b')} {hour:02d}:00", b["price"], ref=b["id"])
         commit()
@@ -1319,10 +1570,16 @@ def cancel_booking(bid):
 
 # --------------------------------------------------------------------------- memberships
 
+
 def public_membership(m):
     plan = plan_by_id(m["plan"])
-    covered = [public_user(u) for u in DB["users"] if u.get("unit") == m["unit"] and u.get("active", True)
-               and (u["id"] in m["member_ids"] or (plan["scope"] == "family" and is_family(u)))]
+    covered = [
+        public_user(u)
+        for u in DB["users"]
+        if u.get("unit") == m["unit"]
+        and u.get("active", True)
+        and (u["id"] in m["member_ids"] or (plan["scope"] == "family" and is_family(u)))
+    ]
     return {**m, "status": membership_status(m), "plan_info": plan, "covered": covered}
 
 
@@ -1358,14 +1615,25 @@ def subscribe():
                 return jsonify(error=f"{member['name']} is already covered by an active membership"), 409
             member_ids = [member["id"]]
         else:
-            if any(m["unit"] == unit and membership_status(m) == "active"
-                   and plan_by_id(m["plan"])["scope"] == "family" for m in DB["memberships"]):
+            if any(
+                m["unit"] == unit and membership_status(m) == "active" and plan_by_id(m["plan"])["scope"] == "family"
+                for m in DB["memberships"]
+            ):
                 return jsonify(error="Your household already has a family membership"), 409
             member_ids = []
         start = now()
-        m = {"id": uuid.uuid4().hex[:8], "unit": unit, "plan": plan["id"], "member_ids": member_ids,
-             "start": start, "end": start + plan["months"] * 30 * 86400, "auto_renew": True,
-             "price": plan["price"], "status": "active", "created_at": start}
+        m = {
+            "id": uuid.uuid4().hex[:8],
+            "unit": unit,
+            "plan": plan["id"],
+            "member_ids": member_ids,
+            "start": start,
+            "end": start + plan["months"] * 30 * 86400,
+            "auto_renew": True,
+            "price": plan["price"],
+            "status": "active",
+            "created_at": start,
+        }
         DB["memberships"].append(m)
         charge(unit, "membership", plan["name"], plan["price"], ref=m["id"])
         commit()
@@ -1380,16 +1648,18 @@ def membership_autorenew(mid):
         m = next((m for m in DB["memberships"] if m["id"] == mid and m["unit"] == g.user["unit"]), None)
         if not m:
             return jsonify(error="Membership not found"), 404
-        m["auto_renew"] = on   # off = runs until its end date, then stops
+        m["auto_renew"] = on  # off = runs until its end date, then stops
         commit()
     return jsonify(public_membership(m))
 
 
 # --------------------------------------------------------------------------- notifications & announcements
 
+
 def notify(unit, kind, title, body):
-    DB["notifications"].append({"id": uuid.uuid4().hex[:8], "unit": unit, "kind": kind, "title": title,
-                                "body": body, "ts": time.time()})
+    DB["notifications"].append(
+        {"id": uuid.uuid4().hex[:8], "unit": unit, "kind": kind, "title": title, "body": body, "ts": time.time()}
+    )
     del DB["notifications"][:-200]
 
 
@@ -1403,8 +1673,11 @@ def notifications():
     if since is None:
         return jsonify(now=now_ts, items=[])
     items = [n for n in DB["notifications"] if n["unit"] == g.user["unit"] and n["ts"] > since]
-    items += [{"id": a["id"], "kind": "announcement", "title": a["title"], "body": a["body"], "ts": a["created_at"]}
-              for a in DB["announcements"] if a["created_at"] > since]
+    items += [
+        {"id": a["id"], "kind": "announcement", "title": a["title"], "body": a["body"], "ts": a["created_at"]}
+        for a in DB["announcements"]
+        if a["created_at"] > since
+    ]
     return jsonify(now=now_ts, items=sorted(items, key=lambda n: n["ts"]))
 
 
@@ -1421,9 +1694,14 @@ def post_announcement():
     title = (body.get("title") or "").strip()
     if not title:
         return jsonify(error="A title is required"), 400
-    a = {"id": uuid.uuid4().hex[:8], "title": title, "body": (body.get("body") or "").strip(),
-         "priority": "important" if body.get("priority") == "important" else "info",
-         "author": g.user["name"], "created_at": time.time()}
+    a = {
+        "id": uuid.uuid4().hex[:8],
+        "title": title,
+        "body": (body.get("body") or "").strip(),
+        "priority": "important" if body.get("priority") == "important" else "info",
+        "author": g.user["name"],
+        "created_at": time.time(),
+    }
     with lock:
         DB["announcements"].append(a)
         commit()
@@ -1441,16 +1719,27 @@ def delete_announcement(aid):
 
 # --------------------------------------------------------------------------- emergency alerts
 
+
 def alert_residents(a):
     """Residents living in the alert's building (villas count as building V)."""
-    return [u for u in DB["users"] if u["role"] in RESIDENT_ROLES and u.get("active", True)
-            and DB["units"].get(u.get("unit"), {}).get("building") == a["building"]]
+    return [
+        u
+        for u in DB["users"]
+        if u["role"] in RESIDENT_ROLES
+        and u.get("active", True)
+        and DB["units"].get(u.get("unit"), {}).get("building") == a["building"]
+    ]
 
 
 def public_alert(a, viewer=None):
     affected = alert_residents(a)
-    out = {**a, "label": ALERT_KINDS[a["kind"]]["label"], "advice": ALERT_KINDS[a["kind"]]["advice"],
-           "affected": len(affected), "safe_count": sum(1 for u in affected if u["id"] in a["safe"])}
+    out = {
+        **a,
+        "label": ALERT_KINDS[a["kind"]]["label"],
+        "advice": ALERT_KINDS[a["kind"]]["advice"],
+        "affected": len(affected),
+        "safe_count": sum(1 for u in affected if u["id"] in a["safe"]),
+    }
     if viewer is not None:
         out["me_safe"] = viewer["id"] in a["safe"]
     if viewer is None or viewer["role"] in ("admin", "security"):
@@ -1499,9 +1788,17 @@ def raise_alert():
     with lock:
         if any(a["active"] and a["building"] == building for a in DB["alerts"]):
             return jsonify(error=f"Building {building} already has an active alert"), 409
-        a = {"id": uuid.uuid4().hex[:8], "kind": kind, "building": building, "active": True, "safe": [],
-             "source": body.get("source") or "Manual trigger (admin)", "created_by": g.user["name"],
-             "created_at": time.time(), "resolved_at": None}
+        a = {
+            "id": uuid.uuid4().hex[:8],
+            "kind": kind,
+            "building": building,
+            "active": True,
+            "safe": [],
+            "source": body.get("source") or "Manual trigger (admin)",
+            "created_by": g.user["name"],
+            "created_at": time.time(),
+            "resolved_at": None,
+        }
         DB["alerts"].append(a)
         commit()
     return jsonify(public_alert(a)), 201
@@ -1522,12 +1819,12 @@ def resolve_alert(aid):
 
 # --------------------------------------------------------------------------- energy (simulated meter)
 
+
 def unit_power(state):
     lights = sum(1 for k, v in state.items() if k.startswith("light_") and v) * POWER_W["light"]
     ac = POWER_W["ac_on"] if state.get("ac_on") else 0
     tv = POWER_W["tv_on"] if state.get("tv_on") else 0
-    return {"base": POWER_W["base"], "lights": lights, "ac": ac, "tv": tv,
-            "total": POWER_W["base"] + lights + ac + tv}
+    return {"base": POWER_W["base"], "lights": lights, "ac": ac, "tv": tv, "total": POWER_W["base"] + lights + ac + tv}
 
 
 def morning_kwh(now_dt):
@@ -1572,17 +1869,26 @@ def energy():
     for back in range(6, 0, -1):
         d = date.today() - timedelta(days=back)
         rng = random.Random(f"{unit}:{d.isoformat()}")
-        history.append({"date": d.isoformat(), "kwh": round(8 + rng.random() * 7 + (5 if rng.random() < 0.35 else 0), 2)})
+        history.append(
+            {"date": d.isoformat(), "kwh": round(8 + rng.random() * 7 + (5 if rng.random() < 0.35 else 0), 2)}
+        )
     history.append({"date": date.today().isoformat(), "kwh": round(kwh_today, 2)})
     month_kwh = round(sum(h["kwh"] for h in history[:-1]) / 6 * 30)
     month_cost = tariff_cost(month_kwh)
     rate = month_cost / month_kwh if month_kwh else 0
-    return jsonify(power_w=power, kwh_today=round(kwh_today, 3), cost_today=round(kwh_today * rate, 2),
-                   history=history, month_kwh=month_kwh, month_cost=round(month_cost),
-                   note="Estimate using Egyptian residential tiers")
+    return jsonify(
+        power_w=power,
+        kwh_today=round(kwh_today, 3),
+        cost_today=round(kwh_today * rate, 2),
+        history=history,
+        month_kwh=month_kwh,
+        month_cost=round(month_cost),
+        note="Estimate using Egyptian residential tiers",
+    )
 
 
 # --------------------------------------------------------------------------- admin
+
 
 @app.get("/api/admin/analytics")
 @require("admin")
@@ -1597,16 +1903,26 @@ def admin_analytics():
     days = []
     for i in range(7):
         d = (date.today() + timedelta(days=i)).isoformat()
-        counts = {f["id"]: sum(1 for b in DB["bookings"] if b["date"] == d and b["facility"] == f["id"] and b["status"] == "booked")
-                  for f in FACILITIES}
+        counts = {
+            f["id"]: sum(
+                1 for b in DB["bookings"] if b["date"] == d and b["facility"] == f["id"] and b["status"] == "booked"
+            )
+            for f in FACILITIES
+        }
         days.append({"date": d, **counts})
     plans = []
     for plan in PLANS:
         active = [m for m in DB["memberships"] if m["plan"] == plan["id"] and membership_status(m) == "active"]
         plans.append({"name": plan["name"], "count": len(active), "revenue": sum(m["price"] for m in active)})
     residents = [u for u in DB["users"] if u["role"] in RESIDENT_ROLES and u.get("active", True)]
-    return jsonify(entries_by_hour=entries, bookings_next_7=days, facilities=[{"id": f["id"], "name": f["name"]} for f in FACILITIES],
-                   memberships_by_plan=plans, occupied_units=len({u["unit"] for u in residents}), units=len(DB["units"]))
+    return jsonify(
+        entries_by_hour=entries,
+        bookings_next_7=days,
+        facilities=[{"id": f["id"], "name": f["name"]} for f in FACILITIES],
+        memberships_by_plan=plans,
+        occupied_units=len({u["unit"] for u in residents}),
+        units=len(DB["units"]),
+    )
 
 
 @app.get("/api/admin/facilities")
@@ -1616,13 +1932,21 @@ def admin_facilities():
     month_ago = now() - 30 * 86400
     schedule = []
     for fac in FACILITIES:
-        booked = sorted((b for b in DB["bookings"] if b["facility"] == fac["id"] and b["date"] == day
-                         and b["status"] == "booked"), key=lambda b: b["hour"])
-        schedule.append({"facility": fac, "bookings": booked,
-                         "utilisation": round(len(booked) / (fac["close"] - fac["open"]) * 100)})
+        booked = sorted(
+            (b for b in DB["bookings"] if b["facility"] == fac["id"] and b["date"] == day and b["status"] == "booked"),
+            key=lambda b: b["hour"],
+        )
+        schedule.append(
+            {
+                "facility": fac,
+                "bookings": booked,
+                "utilisation": round(len(booked) / (fac["close"] - fac["open"]) * 100),
+            }
+        )
     active = [m for m in DB["memberships"] if membership_status(m) == "active"]
     return jsonify(
-        date=day, schedule=schedule,
+        date=day,
+        schedule=schedule,
         active_memberships=len(active),
         family_memberships=sum(1 for m in active if plan_by_id(m["plan"])["scope"] == "family"),
         membership_revenue_30d=sum(m["price"] for m in DB["memberships"] if m["created_at"] >= month_ago),
@@ -1631,21 +1955,24 @@ def admin_facilities():
     )
 
 
-
 @app.get("/api/admin/overview")
 @require("admin")
 def admin_overview():
     residents = [u for u in DB["users"] if u["role"] in RESIDENT_ROLES and u.get("active", True)]
     active = [p for p in DB["passes"] if pass_status(p) == "active"]
     today = now() - 86400
-    return jsonify(units=len(DB["units"]), occupied_units=len({u["unit"] for u in residents}),
-                   open_requests=sum(1 for m in DB["maintenance"] if m["status"] in ("open", "assigned", "in_progress")),
-                   outstanding=sum(max(0, unit_balance(u)) for u in {c["unit"] for c in DB["charges"]}),
-                   residents=len(residents), active_passes=len(active),
-                   entries_24h=sum(1 for e in DB["gate_events"] if e["ts"] > today and e["decision"] == "granted"),
-                   denied_24h=sum(1 for e in DB["gate_events"] if e["ts"] > today and e["decision"] == "denied"),
-                   pending_deliveries=sum(1 for d in DB["deliveries"] if d["status"] == "pending"),
-                   invite_limit=DB["settings"]["invite_limit"])
+    return jsonify(
+        units=len(DB["units"]),
+        occupied_units=len({u["unit"] for u in residents}),
+        open_requests=sum(1 for m in DB["maintenance"] if m["status"] in ("open", "assigned", "in_progress")),
+        outstanding=sum(max(0, unit_balance(u)) for u in {c["unit"] for c in DB["charges"]}),
+        residents=len(residents),
+        active_passes=len(active),
+        entries_24h=sum(1 for e in DB["gate_events"] if e["ts"] > today and e["decision"] == "granted"),
+        denied_24h=sum(1 for e in DB["gate_events"] if e["ts"] > today and e["decision"] == "denied"),
+        pending_deliveries=sum(1 for d in DB["deliveries"] if d["status"] == "pending"),
+        invite_limit=DB["settings"]["invite_limit"],
+    )
 
 
 @app.get("/api/admin/units")
@@ -1672,6 +1999,7 @@ def admin_settings():
 
 # --------------------------------------------------------------------------- web app
 
+
 @app.get("/")
 @app.get("/<path:path>")
 def web(path="index.html"):
@@ -1687,10 +2015,11 @@ def web(path="index.html"):
 
 if __name__ == "__main__":
     import socket
+
     port = int(os.environ.get("PORT", 5000))
     try:
         s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        s.connect(("8.8.8.8", 80))   # no traffic is sent; this just picks the LAN interface
+        s.connect(("8.8.8.8", 80))  # no traffic is sent; this just picks the LAN interface
         lan_ip = s.getsockname()[0]
         s.close()
     except OSError:
@@ -1698,4 +2027,4 @@ if __name__ == "__main__":
     print("\n  Smart Compound demo server")
     print(f"  Laptop (security/admin, camera works here): http://localhost:{port}")
     print(f"  Phone on the same WiFi (resident app):      http://{lan_ip}:{port}\n")
-    app.run(host="0.0.0.0", port=port, debug=False, threaded=True)
+    app.run(host="0.0.0.0", port=port, debug=False, threaded=True)  # noqa: S104 - phones on the LAN use it

@@ -48,7 +48,7 @@ def transport(request, clock):
         return devices.MemoryTransport(clock=clock)
     if request.param == "redis":
         return devices.RedisTransport(FakeRedis(), clock=clock)
-    pg = request.getfixturevalue("pg_store")   # skipped without SC_TEST_DATABASE_URL
+    pg = request.getfixturevalue("pg_store")  # skipped without SC_TEST_DATABASE_URL
     return devices.PostgresTransport(pg.connection, clock=clock)
 
 
@@ -123,8 +123,9 @@ def test_configured_devices_lists_ids_only():
 
 
 def test_parse_node_report():
-    spots, faults = devices.parse_node_report("gate-node-01", "P1-01:1,P1-02:0,P9-01:1,junk,P1-03:7",
-                                              "barrier-P1,barrier-P2,x")
+    spots, faults = devices.parse_node_report(
+        "gate-node-01", "P1-01:1,P1-02:0,P9-01:1,junk,P1-03:7", "barrier-P1,barrier-P2,x"
+    )
     assert spots == {"P1-01": True, "P1-02": False}
     assert faults == ["barrier-P1"]
     assert devices.parse_node_report("gate-node-01", None, None) == ({}, [])
@@ -144,8 +145,10 @@ def test_take_commands_records_the_report(transport):
 
 def test_node_state_empty_when_offline(transport, clock):
     transport.touch("gate-node-01", spots={"P1-01": True}, faults=["barrier-P1"])
-    assert devices.node_state(transport, "gate-node-01", clock=clock) == {"spots": {"P1-01": True},
-                                                                          "faults": ["barrier-P1"]}
+    assert devices.node_state(transport, "gate-node-01", clock=clock) == {
+        "spots": {"P1-01": True},
+        "faults": ["barrier-P1"],
+    }
     clock.t += devices.NODE_STATE_WINDOW_S + 1
     assert devices.node_state(transport, "gate-node-01", clock=clock) == {"spots": {}, "faults": []}
 
@@ -155,7 +158,7 @@ def test_node_state_survives_one_slow_poll(transport, clock):
     transport.touch("gate-node-01", spots={"P1-01": True})
     clock.t += 10
     assert devices.node_state(transport, "gate-node-01", clock=clock)["spots"] == {"P1-01": True}
-    assert not devices.is_online(transport, "gate-node-01", clock=clock)   # the queued/offline label stays strict
+    assert not devices.is_online(transport, "gate-node-01", clock=clock)  # the queued/offline label stays strict
 
 
 def test_redis_poll_is_two_commands(clock):

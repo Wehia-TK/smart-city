@@ -54,9 +54,9 @@ def test_poll_does_not_reload_db(client, monkeypatch):
     def boom():
         raise AssertionError("poll must not reload the DB blob")
 
-    monkeypatch.setattr(server.STORE, "shared", True)   # behave like a shared store (Redis, PostgreSQL)
+    monkeypatch.setattr(server.STORE, "shared", True)  # behave like a shared store (Redis, PostgreSQL)
     monkeypatch.setattr(server, "load", boom)
-    monkeypatch.setattr(server, "_loaded_at", 0)   # stale, so an ordinary GET would reload
+    monkeypatch.setattr(server, "_loaded_at", 0)  # stale, so an ordinary GET would reload
     assert client.get(f"/api/device/{DEV}/poll", headers=KEY).status_code == 200
     # writes always reload, so the ack route must skip it too
     assert client.post(f"/api/device/{DEV}/ack", json={"command_id": "x", "ok": True}, headers=KEY).status_code == 200

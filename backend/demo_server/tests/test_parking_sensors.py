@@ -1,4 +1,5 @@
 """P1's spots come from the access node's IR sensors; P3 stays simulated."""
+
 import pytest
 
 import app as server
@@ -30,7 +31,7 @@ def spot(data, sid):
 
 
 def lot(data, lid):
-    return next(l for l in data["lots"] if l["id"] == lid)
+    return next(item for item in data["lots"] if item["id"] == lid)
 
 
 def report(spots=None, faults=None):
@@ -51,14 +52,19 @@ def test_offline_node_falls_back(client):
     data = parking(client)
     p1 = [s for s in data["spots"] if s["zone"] == "P1"]
     assert {s["sensor"] for s in p1} == {"offline"}
-    assert not any(s["occupied"] for s in p1)     # no reservation has entered yet
+    assert not any(s["occupied"] for s in p1)  # no reservation has entered yet
 
 
 def test_p3_still_simulated_and_p1_never_flips(client, monkeypatch):
-    monkeypatch.setattr(server.random, "random", lambda: 0.0)   # every simulated spot flips on each call
+    monkeypatch.setattr(server.random, "random", lambda: 0.0)  # every simulated spot flips on each call
     first, second = parking(client), parking(client)
-    p1 = lambda d: [s["occupied"] for s in d["spots"] if s["zone"] == "P1"]
-    p3 = lambda d: [s["occupied"] for s in d["spots"] if s["zone"] == "P3"]
+
+    def p1(d):
+        return [s["occupied"] for s in d["spots"] if s["zone"] == "P1"]
+
+    def p3(d):
+        return [s["occupied"] for s in d["spots"] if s["zone"] == "P3"]
+
     assert p1(first) == p1(second)
     assert p3(first) != p3(second)
     assert {s["sensor"] for s in first["spots"] if s["zone"] == "P3"} == {"simulated"}
@@ -66,15 +72,17 @@ def test_p3_still_simulated_and_p1_never_flips(client, monkeypatch):
 
 def test_reservation_skips_sensed_occupied_spot(client):
     report({"P1-01": True, "P1-02": True})
-    res = client.post("/api/parking/reservations", json={"lot": "P1", "hours": 2, "start_in_hours": 0},
-                      headers=login(client))
+    res = client.post(
+        "/api/parking/reservations", json={"lot": "P1", "hours": 2, "start_in_hours": 0}, headers=login(client)
+    )
     assert res.status_code == 201 and res.get_json()["spot"] == "P1-04"
 
 
 def test_reservation_refused_when_every_free_spot_has_a_car(client):
     report({"P1-01": True, "P1-02": True, "P1-04": True})
-    res = client.post("/api/parking/reservations", json={"lot": "P1", "hours": 2, "start_in_hours": 0},
-                      headers=login(client))
+    res = client.post(
+        "/api/parking/reservations", json={"lot": "P1", "hours": 2, "start_in_hours": 0}, headers=login(client)
+    )
     assert res.status_code == 409
 
 

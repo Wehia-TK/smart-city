@@ -29,7 +29,7 @@ def test_safe_load_clears_error_after_recovery(monkeypatch):
 
 
 def test_requests_survive_a_redis_outage(monkeypatch):
-    monkeypatch.setattr(server.STORE, "shared", True)   # behave like a shared store (Redis, PostgreSQL)
+    monkeypatch.setattr(server.STORE, "shared", True)  # behave like a shared store (Redis, PostgreSQL)
     monkeypatch.setattr(server, "load", down)
     monkeypatch.setattr(server, "_loaded_at", 0)
     client = server.app.test_client()

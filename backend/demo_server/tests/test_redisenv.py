@@ -32,8 +32,12 @@ def test_read_only_token_ignored_when_real_token_exists():
 
 
 def test_exact_names_win_over_prefixed():
-    env = {"KV_REST_API_URL": "https://plain", "KV_REST_API_TOKEN": "p",
-           "S_KV_REST_API_URL": "https://s", "S_KV_REST_API_TOKEN": "s"}
+    env = {
+        "KV_REST_API_URL": "https://plain",
+        "KV_REST_API_TOKEN": "p",
+        "S_KV_REST_API_URL": "https://s",
+        "S_KV_REST_API_TOKEN": "s",
+    }
     assert redis_config(env) == ("https://plain", "p")
 
 

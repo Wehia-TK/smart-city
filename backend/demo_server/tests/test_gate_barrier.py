@@ -24,7 +24,7 @@ def clock():
 
 @pytest.fixture
 def client(monkeypatch, clock):
-    monkeypatch.setattr(server, "DB", server.seed_data())          # fresh data for every test
+    monkeypatch.setattr(server, "DB", server.seed_data())  # fresh data for every test
     monkeypatch.setattr(server, "transport", devices.MemoryTransport(clock=clock))
     return server.app.test_client()
 
@@ -75,7 +75,7 @@ def test_offline_device_still_grants(client):
 
 
 def test_stale_command_not_delivered(client, clock):
-    scan(client, reservation_token(client, "P1"), "P1")          # device never polled: offline
+    scan(client, reservation_token(client, "P1"), "P1")  # device never polled: offline
     clock.t += devices.COMMAND_TTL_S + 1
     assert commands() == []
 
@@ -92,8 +92,8 @@ def test_p2_is_gone(client):
     res = client.post("/api/parking/reservations", json={"lot": "P2", "hours": 2, "start_in_hours": 0}, headers=omar)
     assert res.status_code == 400
     lots = client.get("/api/parking", headers=omar).get_json()["lots"]
-    assert [l["id"] for l in lots] == ["P1", "P3"]
-    assert next(l for l in lots if l["id"] == "P1")["total"] == 4
+    assert [lot["id"] for lot in lots] == ["P1", "P3"]
+    assert next(lot for lot in lots if lot["id"] == "P1")["total"] == 4
 
 
 def test_unknown_scanner_location_is_rejected(client):
@@ -114,7 +114,7 @@ def test_invalid_qr_queues_nothing(client):
 
 def test_main_gate_member_scan_queues_barrier_gate(client):
     server.transport.touch(DEV)
-    for location in ("gate", None):                              # no location means the main gate
+    for location in ("gate", None):  # no location means the main gate
         result = scan(client, member_token(client), location)
         assert result["decision"] == "granted" and result["barrier"] == "queued"
     assert [(c["target"], c["action"]) for c in commands()] == [("barrier-gate", "open")] * 2
