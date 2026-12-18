@@ -44,10 +44,6 @@ resource "postgresql_database" "app" {
   lc_ctype          = "en_US.utf8"
   connection_limit  = -1
   allow_connections = true
-
-  lifecycle {
-    prevent_destroy = true
-  }
 }
 
 # --------------------------------------------------------------------------- secrets

@@ -19,9 +19,9 @@ variable "location" {
 }
 
 variable "purge_protection_enabled" {
-  description = "Deleted secrets and the vault itself cannot be purged before the retention ends."
+  description = "Deleted secrets and the vault itself cannot be purged before the retention ends. Off by default so a destroy purges everything and the next apply starts clean."
   type        = bool
-  default     = true
+  default     = false
 }
 
 variable "soft_delete_retention_days" {

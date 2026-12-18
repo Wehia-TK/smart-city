@@ -91,10 +91,12 @@ pipeline identity can grant access to anyone.
   into Key Vault; the Container App reads them through Key Vault references with its managed
   identity. Operator IP addresses are passed at run time, never committed. The subscription ID
   comes from the Azure CLI login or `ARM_SUBSCRIPTION_ID`.
-- **State:** Azure Storage with versioning, 30-day soft delete, a delete lock, Entra ID access only
-  (account keys disabled), one state file per root, locking through blob leases.
-- **Guard rails:** `prevent_destroy` on the PostgreSQL server and each environment's database;
-  Key Vault purge protection.
+- **State:** Azure Storage with versioning, 30-day soft delete, Entra ID access only (account keys
+  disabled), one state file per root, locking through blob leases. A delete lock is available
+  (`enable_delete_lock`) for when the platform is kept running.
+- **Built to be torn down:** resources exist only during a test (see [Test cycle](#test-cycle)),
+  so nothing blocks `terraform destroy`: no `prevent_destroy`, Key Vault purge protection off and
+  vaults purged on destroy, Log Analytics deleted permanently, so the next apply reuses the names.
 - **Consistent names and tags** from the `naming` module (`project`, `environment`,
   `managed-by = terraform`, `repository`).
 - **Tests:** `terraform test` with mock providers for `naming`, `key_vault`, `postgres_server`,
@@ -150,7 +152,37 @@ After step 2, put each environment's `deploy_client_id` (from `terraform output 
 into the matching GitHub environment as `AZURE_CLIENT_ID`, together with `AZURE_TENANT_ID` and
 `AZURE_SUBSCRIPTION_ID` (phase 6).
 
+## Test cycle
+
+Azure resources are **not** kept running. Apply when something has to be tested on Azure, then
+destroy straight away. Destroy in the reverse order of creation:
+
+```powershell
+# up: steps 1-4 of "First-time setup" above
+# ... test ...
+
+# down
+cd infra/envs/prod;    terraform destroy -var "api_image=$acr.azurecr.io/smart-compound-api:$tree"
+cd ../staging;         terraform destroy -var "api_image=$acr.azurecr.io/smart-compound-api:$tree"
+cd ../../platform;     terraform destroy
+cd ../bootstrap;       terraform destroy   # optional: the state account costs cents a month
+```
+
+The environment roots need your IP in the PostgreSQL firewall to drop their databases, so keep
+`TF_VAR_operator_ip_addresses` set. Afterwards, check that nothing is left:
+
+```powershell
+az group list --query "[?starts_with(name,'rg-sc-')].name" -o tsv
+```
+
+A Container App or PostgreSQL server that exists for a two-hour test costs a few cents; the
+budget alert still covers forgotten resources.
+
 ## Expected monthly cost
+
+The figures below are for keeping everything running for a whole month, which the test cycle
+avoids.
+
 
 | Resource | Approximate cost |
 |---|---|

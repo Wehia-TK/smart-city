@@ -15,7 +15,7 @@ variables {
   location            = "northeurope"
 }
 
-run "rbac_vault_with_purge_protection" {
+run "rbac_vault_that_can_be_torn_down" {
   command = plan
 
   variables {
@@ -24,8 +24,8 @@ run "rbac_vault_with_purge_protection" {
   }
 
   assert {
-    condition     = azurerm_key_vault.this.rbac_authorization_enabled && azurerm_key_vault.this.purge_protection_enabled
-    error_message = "the vault must use RBAC and purge protection"
+    condition     = azurerm_key_vault.this.rbac_authorization_enabled && !azurerm_key_vault.this.purge_protection_enabled
+    error_message = "the vault must use RBAC and, by default, be purgeable on destroy"
   }
 
   assert {

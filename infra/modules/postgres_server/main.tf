@@ -33,9 +33,10 @@ resource "azurerm_postgresql_flexible_server" "this" {
     active_directory_auth_enabled = false
   }
 
+  # No prevent_destroy: environments are created for a test and destroyed right after
+  # (docs/infra/terraform.md, "Test cycle"). Add it back if the platform is ever kept running.
   lifecycle {
-    prevent_destroy = true
-    ignore_changes  = [zone] # Azure may move the zone during maintenance
+    ignore_changes = [zone] # Azure may move the zone during maintenance
   }
 }
 

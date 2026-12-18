@@ -59,7 +59,10 @@ resource "azurerm_role_assignment" "operator_state" {
   principal_id         = data.azurerm_client_config.current.object_id
 }
 
+# Off while the project runs as apply-test-destroy cycles (docs/infra/terraform.md); turn it on
+# if the platform is ever left running, so the state cannot be deleted by accident.
 resource "azurerm_management_lock" "state" {
+  count      = var.enable_delete_lock ? 1 : 0
   name       = "do-not-delete-terraform-state"
   scope      = azurerm_storage_account.state.id
   lock_level = "CanNotDelete"

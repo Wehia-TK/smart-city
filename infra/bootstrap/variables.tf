@@ -30,3 +30,9 @@ variable "location_short" {
     error_message = "location_short must be 2-4 lowercase letters."
   }
 }
+
+variable "enable_delete_lock" {
+  description = "Put a CanNotDelete lock on the state storage account. Off for apply-test-destroy cycles."
+  type        = bool
+  default     = false
+}

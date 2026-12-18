@@ -27,8 +27,16 @@ terraform {
 # Subscription and tenant come from the Azure CLI login (or ARM_* variables in CI), never from code.
 provider "azurerm" {
   features {
+    # Destroy really deletes, so the next test cycle can reuse the names.
     key_vault {
-      purge_soft_delete_on_destroy = false
+      purge_soft_delete_on_destroy    = true
+      recover_soft_deleted_key_vaults = true
+    }
+    log_analytics_workspace {
+      permanently_delete_on_destroy = true
+    }
+    resource_group {
+      prevent_deletion_if_contains_resources = true
     }
   }
   storage_use_azuread             = true
