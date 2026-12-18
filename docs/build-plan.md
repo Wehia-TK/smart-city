@@ -4,6 +4,7 @@ The order of work, with no dates. Each step lists what it depends on and a **Don
 Design reference: [system-design.md](system-design.md).
 
 **How to use this plan**
+
 - Work goes in three tracks: **E** = embedded (ESP32/Wokwi), **B** = backend and cloud (Flask/Azure), **A** = apps (Flutter). Steps in different tracks can run at the same time once their dependencies are done.
 - Risky steps come early on purpose. If something fails, it's better to find out at step 3 than at step 30.
 - Finish a subsystem end to end (node → cloud → app) before starting the next one. A half-built subsystem is worth nothing in the demo.
@@ -48,6 +49,7 @@ Design reference: [system-design.md](system-design.md).
 Do them in this order. Each one is finished end to end before the next starts.
 
 ### 2A: Environmental monitoring (the easiest; it tests the whole pipeline)
+
 | # | Track | Step | Done when |
 |---|---|---|---|
 | 2A.1 | E | `env` node in Wokwi: DHT22, potentiometer standing in for the gas sensor on **ADC1**, interval + change-delta sending, local gas alarm, thresholds from the twin | Readings arrive. The alarm goes off locally even with WiFi disconnected. |
@@ -55,6 +57,7 @@ Do them in this order. Each one is finished end to end before the next starts.
 | 2A.3 | A | Environment screen: latest values plus a history chart. Alerts list. | The chart updates as the simulator values change |
 
 ### 2B: Unit control
+
 | # | Track | Step | Done when |
 |---|---|---|---|
 | 2B.1 | E | `unit` node: 4 relays, `setRelay` method, state saved to flash and restored on boot, state reported in the twin | Relays survive a reboot in their last state |
@@ -62,6 +65,7 @@ Do them in this order. Each one is finished end to end before the next starts.
 | 2B.3 | A | "My Home" screen with switches showing the real state | Flipping a switch in the app toggles the relay in Wokwi |
 
 ### 2C: Gate and access control (the biggest; split into QR first, then plates)
+
 | # | Track | Step | Done when |
 |---|---|---|---|
 | 2C.1 | E | `gate` node: servo barrier, IR beam/HC-SR04, `openGate {holdS}`, auto-close **blocked while the beam is broken**, guard button | The barrier never closes while the beam is blocked, including with no network |
@@ -76,6 +80,7 @@ Do them in this order. Each one is finished end to end before the next starts.
 ⭐ **Checkpoint 2:** the visitor flow end to end: added in the app → QR at the webcam → barrier opens → event in the gate log.
 
 ### 2D: Smart parking
+
 | # | Track | Step | Done when |
 |---|---|---|---|
 | 2D.1 | E | `parking` node: 4–6 HC-SR04 sensors, a 2-second stability check, sends only on change, threshold from the twin | Moving a Wokwi sensor flips exactly one spot, once |

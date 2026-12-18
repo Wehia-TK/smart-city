@@ -33,6 +33,12 @@ Open `http://localhost:5000` on the laptop. Phones on the same WiFi use the addr
 
 The first build takes a few minutes while Flutter downloads.
 
+## Contributing
+
+Branches follow Gitflow (`feature/*` into `develop`, releases and hotfixes into `main`) and commit
+messages follow Conventional Commits. See [`CONTRIBUTING.md`](CONTRIBUTING.md), and run
+`git config core.hooksPath .githooks` once to turn on the commit-message check.
+
 ## Note
 
 The demo backend is for demonstrations: simulated parking and environment data, simulated payments, and no real SMS. The production design (PostgreSQL, Azure IoT Hub, JWT roles) is in [`docs/system-design.md`](docs/system-design.md).
