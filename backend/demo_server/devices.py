@@ -1,12 +1,15 @@
 """Command channel between the server and the ESP32 nodes.
 
 The gate code calls send_command(); a node collects its commands with take_commands() (that
-call doubles as its heartbeat). Two backends behind one interface:
+call doubles as its heartbeat). Backends behind one interface:
 
-  - MemoryTransport: in-process, for the laptop demo.
-  - RedisTransport:  own Redis keys, for the hosted (serverless) app. These keys are separate
-                     from the big DB blob on purpose: the blob is reloaded at most every few
-                     seconds and rewritten whole, which would delay and clobber commands.
+  - MemoryTransport:   in-process, for the laptop demo.
+  - RedisTransport:    own Redis keys, for the hosted (serverless) app. These keys are separate
+                       from the big DB blob on purpose: the blob is reloaded at most every few
+                       seconds and rewritten whole, which would delay and clobber commands.
+  - PostgresTransport: own tables, for Azure.
+  - IotHubTransport:   Azure IoT Hub direct methods and Event Grid reports, on top of one of the
+                       above (iothub.py).
 """
 
 import json
@@ -35,8 +38,12 @@ def _new_command(device, target, action, hold_s, ts):
     }
 
 
-def _report(ts, spots, faults):
-    return {"ts": ts, "spots": dict(spots or {}), "faults": list(faults or [])}
+def _report(ts, spots, faults, online=None):
+    """online: None for a polling node (its poll times decide), True/False from IoT Hub events."""
+    rep = {"ts": ts, "spots": dict(spots or {}), "faults": list(faults or [])}
+    if online is not None:
+        rep["online"] = bool(online)
+    return rep
 
 
 class MemoryTransport:
@@ -57,10 +64,10 @@ class MemoryTransport:
         self.touch(device, spots, faults)
         return [c for c in taken if self.clock() - c["ts"] <= COMMAND_TTL_S]
 
-    def touch(self, device, spots=None, faults=None):
+    def touch(self, device, spots=None, faults=None, online=None):
         """Heartbeat. Carries the node's latest report (spot states and barrier faults)."""
         with self._lock:
-            self._seen[device] = _report(self.clock(), spots, faults)
+            self._seen[device] = _report(self.clock(), spots, faults, online)
 
     def report(self, device):
         rep = self._seen.get(device)
@@ -96,8 +103,8 @@ class RedisTransport:
         cmds = [json.loads(r) for r in raw]
         return [c for c in cmds if self.clock() - c["ts"] <= COMMAND_TTL_S]
 
-    def touch(self, device, spots=None, faults=None):
-        value = json.dumps(_report(self.clock(), spots, faults), separators=(",", ":"))
+    def touch(self, device, spots=None, faults=None, online=None):
+        value = json.dumps(_report(self.clock(), spots, faults, online), separators=(",", ":"))
         self.redis("SET", f"sc:seen:{device}", value, "EX", 30)
 
     def report(self, device):
@@ -110,7 +117,7 @@ class RedisTransport:
             return {}
         if isinstance(data, (int, float)):  # heartbeat written before reports existed
             return _report(float(data), None, None)
-        return _report(float(data.get("ts", 0)), data.get("spots"), data.get("faults"))
+        return _report(float(data.get("ts", 0)), data.get("spots"), data.get("faults"), data.get("online"))
 
     def last_seen(self, device):
         return self.report(device).get("ts")
@@ -152,8 +159,8 @@ class PostgresTransport:
         cmds = [_as_dict(payload) for payload, _ in sorted(rows, key=lambda r: r[1])]
         return [c for c in cmds if self.clock() - c["ts"] <= COMMAND_TTL_S]
 
-    def touch(self, device, spots=None, faults=None):
-        rep = _report(self.clock(), spots, faults)
+    def touch(self, device, spots=None, faults=None, online=None):
+        rep = _report(self.clock(), spots, faults, online)
         with self.connect() as conn:
             conn.execute(
                 "INSERT INTO device_report (device, report, ts) VALUES (%s, %s, %s) "
@@ -167,7 +174,7 @@ class PostgresTransport:
         if not row:
             return {}
         data = _as_dict(row[0])
-        return _report(float(data.get("ts", 0)), data.get("spots"), data.get("faults"))
+        return _report(float(data.get("ts", 0)), data.get("spots"), data.get("faults"), data.get("online"))
 
     def last_seen(self, device):
         return self.report(device).get("ts")
@@ -194,10 +201,22 @@ def _as_dict(value):
     return value if isinstance(value, dict) else json.loads(value)
 
 
-def make_transport(redis_call=None, pg_connect=None):
+def make_transport(redis_call=None, pg_connect=None, env=None):
+    """Storage from the configured store; IoT Hub on top when SC_IOTHUB_CONNECTION_STRING is set
+    (its service policy connection string; SC_IOTHUB_DEVICE_PREFIX is the environment's prefix)."""
     if pg_connect:
-        return PostgresTransport(pg_connect)
-    return RedisTransport(redis_call) if redis_call else MemoryTransport()
+        storage = PostgresTransport(pg_connect)
+    else:
+        storage = RedisTransport(redis_call) if redis_call else MemoryTransport()
+    env = env if env is not None else os.environ
+    connection_string = (env.get("SC_IOTHUB_CONNECTION_STRING") or "").strip()
+    if not connection_string:
+        return storage
+    import iothub
+
+    return iothub.IotHubTransport(
+        iothub.IotHubServiceClient(connection_string), storage, prefix=env.get("SC_IOTHUB_DEVICE_PREFIX", "").strip()
+    )
 
 
 def is_online(transport, device, clock=time.time):
