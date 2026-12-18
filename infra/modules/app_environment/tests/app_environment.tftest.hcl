@@ -12,6 +12,7 @@ mock_provider "azurerm" {
   }
 }
 mock_provider "postgresql" {}
+mock_provider "time" {}
 mock_provider "random" {}
 
 variables {
@@ -25,6 +26,9 @@ variables {
   api_identity_id                 = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-sc-staging-neu/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-sc-api-staging"
   key_vault_id                    = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-sc-staging-neu/providers/Microsoft.KeyVault/vaults/kv-sc-stg-neu-ab12"
   postgres_fqdn                   = "psql-sc-platform-neu-ab12.postgres.database.azure.com"
+  iot_hub_connection_string       = "HostName=iot-sc-platform-neu-ab12.azure-devices.net;SharedAccessKeyName=api-service;SharedAccessKey=c2VjcmV0"
+  iot_events_topic_name           = "iot-sc-platform-neu-ab12-events"
+  platform_resource_group_name    = "rg-sc-platform-neu"
   api_image                       = "acrscplatformneuab12.azurecr.io/smart-compound-api:0123abcd"
   min_replicas                    = 0
 }
@@ -50,6 +54,25 @@ run "staging_api_and_database" {
   assert {
     condition     = one([for e in azurerm_container_app.api.template[0].container[0].env : e.secret_name if e.name == "DATABASE_URL"]) == "database-url"
     error_message = "the database URL must come from a Key Vault secret, not a plain value"
+  }
+}
+
+run "iot_events_only_for_this_environment" {
+  command = apply
+
+  assert {
+    condition     = azurerm_eventgrid_system_topic_event_subscription.iot.subject_filter[0].subject_begins_with == "devices/staging-"
+    error_message = "the subscription must only take this environment's devices"
+  }
+
+  assert {
+    condition     = one([for e in azurerm_container_app.api.template[0].container[0].env : e.value if e.name == "SC_IOTHUB_DEVICE_PREFIX"]) == "staging"
+    error_message = "the API must use the same device prefix"
+  }
+
+  assert {
+    condition     = one([for e in azurerm_container_app.api.template[0].container[0].env : e.secret_name if e.name == "SC_IOTHUB_CONNECTION_STRING"]) == "iothub-connection-string"
+    error_message = "the hub connection string must come from Key Vault"
   }
 }
 

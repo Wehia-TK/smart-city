@@ -81,3 +81,14 @@ output "dns_name_servers" {
   description = "Name servers to set at the registrar, once a domain is configured."
   value       = var.domain_name == null ? [] : module.dns_zone[0].name_servers
 }
+
+output "iot_hub_service_connection_string" {
+  description = "Service-only connection string the API uses for direct methods."
+  value       = module.iot_hub.service_connection_string
+  sensitive   = true
+}
+
+output "iot_events_topic_name" {
+  description = "Event Grid system topic the environments subscribe to."
+  value       = module.iot_hub.events_topic_name
+}

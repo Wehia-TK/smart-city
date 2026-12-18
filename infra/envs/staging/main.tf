@@ -48,6 +48,9 @@ module "app" {
   container_apps_environment_id   = local.platform.container_apps_environment_id
   container_registry_login_server = local.platform.container_registry_login_server
   postgres_fqdn                   = local.platform.postgres_fqdn
+  iot_hub_connection_string       = local.platform.iot_hub_service_connection_string
+  iot_events_topic_name           = local.platform.iot_events_topic_name
+  platform_resource_group_name    = local.platform.platform_resource_group_name
   api_image                       = var.api_image
   min_replicas                    = var.min_replicas
   max_replicas                    = var.max_replicas

@@ -68,6 +68,27 @@ variable "postgres_fqdn" {
   }
 }
 
+variable "iot_hub_connection_string" {
+  description = "IoT Hub service-policy connection string (direct methods only)."
+  type        = string
+  sensitive   = true
+
+  validation {
+    condition     = can(regex("^HostName=[^;]+;SharedAccessKeyName=[^;]+;SharedAccessKey=[^;]+$", var.iot_hub_connection_string))
+    error_message = "iot_hub_connection_string must be an IoT Hub connection string."
+  }
+}
+
+variable "iot_events_topic_name" {
+  description = "Event Grid system topic of the IoT Hub."
+  type        = string
+}
+
+variable "platform_resource_group_name" {
+  description = "Resource group of the shared platform (holds the Event Grid system topic)."
+  type        = string
+}
+
 variable "api_image" {
   description = "Image for the first deployment, e.g. <registry>/smart-compound-api:<tree-sha>. Later images are rolled out by the pipeline."
   type        = string

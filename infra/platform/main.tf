@@ -125,5 +125,6 @@ module "environment" {
   postgres_server_id            = module.postgres.id
   platform_resource_group_id    = azurerm_resource_group.platform.id
   platform_key_vault_id         = module.key_vault.id
+  iot_events_topic_id           = module.iot_hub.events_topic_id
   state_container_id            = local.state_container_id
 }
