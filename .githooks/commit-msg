@@ -1,0 +1,28 @@
+#!/bin/sh
+# Rejects commit messages that are not Conventional Commits (see CONTRIBUTING.md).
+# Turn on with: git config core.hooksPath .githooks
+
+subject=$(grep -v '^#' "$1" | head -n 1)
+
+# Messages git writes itself (merges, reverts) and fixup/squash commits are allowed through.
+if printf '%s' "$subject" | grep -Eq '^(Merge |Revert "|fixup! |squash! |amend! )'; then
+  exit 0
+fi
+
+pattern='^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([a-z0-9._/-]+\))?!?: [^ ].*[^.]$'
+
+if ! printf '%s' "$subject" | grep -Eq "$pattern"; then
+  echo "commit-msg: not a Conventional Commit:" >&2
+  echo "  $subject" >&2
+  echo "" >&2
+  echo "Expected: <type>(<scope>): <description>, for example" >&2
+  echo "  feat(parking): show live spot states" >&2
+  echo "Types: feat fix docs style refactor perf test build ci chore revert" >&2
+  echo "The description must not end with a full stop. See CONTRIBUTING.md." >&2
+  exit 1
+fi
+
+if [ ${#subject} -gt 100 ]; then
+  echo "commit-msg: the first line is ${#subject} characters; keep it to 100 or fewer." >&2
+  exit 1
+fi
