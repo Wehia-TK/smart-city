@@ -30,10 +30,11 @@ DOC_ID = "smart-compound"
 class FileStore:
     shared = False
 
-    def __init__(self, path):
+    def __init__(self, path, ephemeral=False):
         self.path = path
         # "ephemeral" = Vercel without a shared store: each instance keeps its own copy in /tmp.
-        self.kind = "ephemeral" if path.startswith("/tmp") else "file"  # noqa: S108 - detects Vercel's /tmp
+        # Decided by the platform, not the path: CI and Linux test runs also use /tmp.
+        self.kind = "ephemeral" if ephemeral else "file"
 
     def load(self, for_update=False):
         if not os.path.exists(self.path):
@@ -193,4 +194,4 @@ def make_store(env, data_file):
     url, token = redisenv.redis_config(env)
     if url:
         return RedisStore(url, token)
-    return FileStore(data_file)
+    return FileStore(data_file, ephemeral=bool(env.get("VERCEL")))

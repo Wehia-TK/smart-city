@@ -42,3 +42,11 @@ def test_commit_survives_a_failed_save(monkeypatch):
     monkeypatch.setattr(server, "save", down)
     server.commit()
     assert server.STORE_ERROR.startswith("URLError")
+
+
+def test_file_store_is_ephemeral_only_on_vercel(tmp_path):
+    from store import make_store
+
+    path = str(tmp_path / "data.json")
+    assert make_store({}, path).kind == "file"
+    assert make_store({"VERCEL": "1"}, path).kind == "ephemeral"
