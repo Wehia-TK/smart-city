@@ -183,7 +183,6 @@ budget alert still covers forgotten resources.
 The figures below are for keeping everything running for a whole month, which the test cycle
 avoids.
 
-
 | Resource | Approximate cost |
 |---|---|
 | PostgreSQL Flexible Server B1ms + 32 GB | ~$16–20 (storage only, ~$4, while stopped) |
