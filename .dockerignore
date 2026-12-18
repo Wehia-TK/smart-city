@@ -1,0 +1,6 @@
+# The API image only needs requirements.txt and backend/demo_server/*.py; keep the build context small
+# and free of secrets and local data.
+**
+!requirements.txt
+!backend/demo_server/*.py
+backend/demo_server/data.json
