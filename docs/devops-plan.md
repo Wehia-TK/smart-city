@@ -193,8 +193,14 @@ infra/
 
 ## Phase 5: CI pipelines (every pull request)
 
-Each workflow runs only when its part of the repo changes (`paths:` filters). Every job has
-minimal `permissions`, a timeout and SHA-pinned actions.
+Each pipeline runs only when its part of the repo changes. Every job has minimal `permissions`,
+a timeout and SHA-pinned actions.
+
+*As built (2026-12-18):* one `ci.yml` decides what changed and calls `ci-backend`, `ci-frontend`,
+`ci-firmware` and `ci-terraform` as reusable workflows, ending in one `ci-passed` gate. Plain
+`paths:` filters would leave required checks waiting forever on pull requests that skip them.
+Terraform plans moved to phase 6: resources only exist during test cycles, so there is nothing
+to plan against on a pull request. Details: [`docs/ci-cd/pipelines.md`](ci-cd/pipelines.md).
 
 | Workflow | Trigger paths | Jobs |
 |---|---|---|

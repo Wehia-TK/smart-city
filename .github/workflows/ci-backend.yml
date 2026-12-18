@@ -1,0 +1,111 @@
+name: CI backend
+
+# Flask API: lint, tests (with PostgreSQL), and the container image built and scanned (not pushed;
+# images are pushed by the deploy pipeline). Called by ci.yml when backend files change.
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  PYTHON_VERSION: "3.13"
+  RUFF_VERSION: "0.17.8"
+
+jobs:
+  lint:
+    name: ruff
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - name: Install ruff
+        run: python -m pip install "ruff==${RUFF_VERSION}"
+      - name: Lint
+        run: ruff check --output-format github backend
+      - name: Format
+        run: ruff format --check --diff backend
+
+  test:
+    name: pytest
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: sc
+          POSTGRES_PASSWORD: sc-ci-only
+          POSTGRES_DB: sc_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U sc -d sc_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt -r requirements-dev.txt
+      - name: Run tests
+        env:
+          SC_TEST_DATABASE_URL: postgresql://sc:sc-ci-only@localhost:5432/sc_test
+        run: |
+          python -m pytest backend/demo_server/tests \
+            --cov=backend/demo_server --cov-report=term-missing:skip-covered --cov-report=xml \
+            --junitxml=pytest.xml
+      - name: Coverage summary
+        if: always()
+        run: |
+          if [ -f coverage.xml ]; then
+            rate=$(python -c "import xml.etree.ElementTree as e; print(round(float(e.parse('coverage.xml').getroot().get('line-rate'))*100, 1))")
+            echo "### Backend coverage: ${rate}% of lines" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  image:
+    name: docker image
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: backend/Dockerfile
+          push: false
+          load: true
+          tags: smart-compound-api:ci
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,scope=backend,mode=max
+      - name: Smoke test
+        run: |
+          docker run -d --name api -p 8000:8000 smart-compound-api:ci
+          for _ in $(seq 1 30); do
+            if curl -fsS http://localhost:8000/api/health; then echo; docker rm -f api; exit 0; fi
+            sleep 1
+          done
+          docker logs api
+          exit 1
+      - name: Scan image (HIGH/CRITICAL with a fix available fails the build)
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD:/src:ro" -w /src \
+            "aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36" \
+            image --quiet --ignorefile .trivyignore --scanners vuln --ignore-unfixed \
+            --severity HIGH,CRITICAL --exit-code 1 smart-compound-api:ci

@@ -1,0 +1,42 @@
+name: CI firmware
+
+# ESP32 access node: compiles the sketch with the example config and the versions in
+# firmware/compound-node/README.md. Called by ci.yml when firmware/ changes.
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  ESP32_CORE: "esp32:esp32@3.3.13"   # 4.x finds no WiFi networks on the project's board
+  ESP32_INDEX: https://espressif.github.io/arduino-esp32/package_esp32_index.json
+  FQBN: esp32:esp32:esp32             # ESP32 Dev Module
+
+jobs:
+  compile:
+    name: arduino-cli compile
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: arduino/setup-arduino-cli@b3cda96fddef6af6c56b4c5efb5c47e2357935db # v2.1.0
+        with:
+          version: 1.6.1
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.arduino15
+          key: arduino-${{ env.ESP32_CORE }}-${{ hashFiles('.github/workflows/ci-firmware.yml') }}
+      - name: Install the ESP32 core and libraries
+        run: |
+          arduino-cli core update-index --additional-urls "$ESP32_INDEX"
+          arduino-cli core install "$ESP32_CORE" --additional-urls "$ESP32_INDEX"
+          arduino-cli lib install "ESP32Servo@3.2.1" "ArduinoJson@7.4.3"
+      - name: Compile with the example config
+        working-directory: firmware/compound-node
+        run: |
+          cp config.example.h config.h
+          arduino-cli compile --fqbn "$FQBN" --warnings default --output-dir "$RUNNER_TEMP/build" .
+          ls -l "$RUNNER_TEMP/build"

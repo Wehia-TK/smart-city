@@ -1,0 +1,112 @@
+name: CI
+
+# Entry point for every pull request and push to develop/main. Works out which parts of the repo
+# changed and runs only their pipelines (reusable workflows next to this file). The final
+# `ci-passed` job is the one required check: skipped pipelines count as passed, so a pull request
+# that touches only the docs is not left waiting for a backend check that never starts.
+on:
+  pull_request:
+  push:
+    branches: [develop, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  changes:
+    name: changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      backend: ${{ steps.diff.outputs.backend }}
+      frontend: ${{ steps.diff.outputs.frontend }}
+      firmware: ${{ steps.diff.outputs.firmware }}
+      terraform: ${{ steps.diff.outputs.terraform }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Find changed parts
+        id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          all=false
+          if [ "$EVENT" = "pull_request" ]; then
+            files=$(git diff --name-only "origin/$BASE_REF...HEAD")
+          elif [ "$EVENT" = "push" ] && [ -n "$BEFORE" ] && git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            files=$(git diff --name-only "$BEFORE" HEAD)
+          else
+            files=""; all=true   # manual run or new branch: run everything
+          fi
+          printf '%s\n' "$files"
+          check() {  # name, then an extended regex of paths
+            if [ "$all" = true ] || printf '%s\n' "$files" | grep -Eq "$2"; then
+              echo "$1=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "$1=false" >> "$GITHUB_OUTPUT"
+            fi
+          }
+          check backend   '^(backend/|requirements[^/]*\.txt$|ruff\.toml$|\.dockerignore$|\.github/workflows/(ci|ci-backend)\.yml$)'
+          check frontend  '^(app/|\.github/workflows/(ci|ci-frontend)\.yml$)'
+          check firmware  '^(firmware/|\.github/workflows/(ci|ci-firmware)\.yml$)'
+          check terraform '^(infra/|\.trivyignore$|\.github/workflows/(ci|ci-terraform)\.yml$)'
+          cat "$GITHUB_OUTPUT"
+
+  backend:
+    name: backend
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
+    uses: ./.github/workflows/ci-backend.yml
+    permissions:
+      contents: read
+
+  frontend:
+    name: frontend
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true'
+    uses: ./.github/workflows/ci-frontend.yml
+    permissions:
+      contents: read
+
+  firmware:
+    name: firmware
+    needs: changes
+    if: needs.changes.outputs.firmware == 'true'
+    uses: ./.github/workflows/ci-firmware.yml
+    permissions:
+      contents: read
+
+  terraform:
+    name: terraform
+    needs: changes
+    if: needs.changes.outputs.terraform == 'true'
+    uses: ./.github/workflows/ci-terraform.yml
+    permissions:
+      contents: read
+
+  ci-passed:
+    name: ci-passed
+    needs: [changes, backend, frontend, firmware, terraform]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Fail if any pipeline failed
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          if echo "$RESULTS" | jq -e '[.[] | .result] | any(. == "failure" or . == "cancelled")' > /dev/null; then
+            echo "::error::At least one pipeline failed or was cancelled."
+            exit 1
+          fi
