@@ -1,0 +1,125 @@
+name: Build backend
+
+# Builds the API image once per git tree (ADR 0011), scans it, writes a CycloneDX SBOM and, when
+# Azure is up, pushes it to the registry with a build provenance attestation.
+on:
+  workflow_call:
+    inputs:
+      push:
+        description: Push to the Azure Container Registry (only while a test cycle is running)
+        type: boolean
+        default: false
+      environment:
+        description: GitHub environment whose identity may push (its OIDC subject is trusted by Azure)
+        type: string
+        default: staging
+    outputs:
+      tree_sha:
+        description: git tree SHA the image was built from; also its tag
+        value: ${{ jobs.build.outputs.tree_sha }}
+      image:
+        description: registry/repository@sha256:digest, empty when not pushed
+        value: ${{ jobs.push.outputs.image }}
+
+permissions:
+  contents: read
+
+env:
+  IMAGE_NAME: smart-compound-api
+  PLATFORM_RESOURCE_GROUP: rg-sc-platform-neu
+  TRIVY_IMAGE: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+
+jobs:
+  build:
+    name: build, scan, SBOM
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      tree_sha: ${{ steps.tree.outputs.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Tree SHA
+        id: tree
+        run: echo "sha=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: backend/Dockerfile
+          build-args: SC_VERSION=${{ steps.tree.outputs.sha }}
+          push: false
+          load: true
+          tags: ${{ env.IMAGE_NAME }}:${{ steps.tree.outputs.sha }}
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,scope=backend,mode=max
+      - name: Scan (HIGH/CRITICAL with a fix available fails the build) and write the SBOM
+        env:
+          TAG: ${{ steps.tree.outputs.sha }}
+        run: |
+          trivy() {
+            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD:/src" -w /src "$TRIVY_IMAGE" "$@"
+          }
+          trivy image --quiet --ignorefile .trivyignore --scanners vuln --ignore-unfixed \
+            --severity HIGH,CRITICAL --exit-code 1 "$IMAGE_NAME:$TAG"
+          trivy image --quiet --format cyclonedx --output sbom.cdx.json "$IMAGE_NAME:$TAG"
+          docker save "$IMAGE_NAME:$TAG" | gzip > image.tar.gz
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom-${{ steps.tree.outputs.sha }}
+          path: sbom.cdx.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: inputs.push
+        with:
+          name: image-${{ steps.tree.outputs.sha }}
+          path: image.tar.gz
+          retention-days: 1
+
+  push:
+    name: push and attest
+    needs: build
+    if: inputs.push
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: ${{ inputs.environment }}
+    permissions:
+      contents: read
+      id-token: write       # OIDC to Azure, and signing the attestation
+      attestations: write
+    outputs:
+      image: ${{ steps.push.outputs.image }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: image-${{ needs.build.outputs.tree_sha }}
+      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - name: Push
+        id: push
+        env:
+          TAG: ${{ needs.build.outputs.tree_sha }}
+        run: |
+          set -euo pipefail
+          gunzip -c image.tar.gz | docker load
+          registry=$(az acr list -g "$PLATFORM_RESOURCE_GROUP" --query "[0].loginServer" -o tsv)
+          az acr login --name "${registry%%.*}"
+          docker tag "$IMAGE_NAME:$TAG" "$registry/$IMAGE_NAME:$TAG"
+          docker push "$registry/$IMAGE_NAME:$TAG"
+          digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$registry/$IMAGE_NAME:$TAG" | cut -d@ -f2)
+          {
+            echo "registry=$registry"
+            echo "digest=$digest"
+            echo "image=$registry/$IMAGE_NAME@$digest"
+          } >> "$GITHUB_OUTPUT"
+          echo "Pushed \`$registry/$IMAGE_NAME:$TAG\` = \`$digest\`" >> "$GITHUB_STEP_SUMMARY"
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ steps.push.outputs.registry }}/${{ env.IMAGE_NAME }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true

@@ -155,7 +155,9 @@ into the matching GitHub environment as `AZURE_CLIENT_ID`, together with `AZURE_
 ## Test cycle
 
 Azure resources are **not** kept running. Apply when something has to be tested on Azure, then
-destroy straight away. Destroy in the reverse order of creation:
+destroy straight away. `scripts/azure-up.ps1` and `scripts/azure-down.ps1` do the whole cycle,
+including the GitHub secrets and the `AZURE_DEPLOY_ENABLED` variable the CD workflows check.
+By hand, destroy in the reverse order of creation:
 
 ```powershell
 # up: steps 1-4 of "First-time setup" above
